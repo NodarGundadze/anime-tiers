@@ -11,6 +11,10 @@ import './workspace/workspace.css'
 function App() {
   const ready = useApp((s) => s.ready)
   const profile = useApp((s) => s.collection?.userId)
+  const light = useApp((s) => s.prefs.light)
+  useEffect(() => {
+    document.documentElement.dataset.theme = light ? 'light' : 'dark'
+  }, [light])
   const notice = useApp((s) => s.notice)
   useEffect(() => {
     if (!notice) return

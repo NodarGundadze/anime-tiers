@@ -1,6 +1,12 @@
 export type Anime = {
   id: number
   title: string
+  native?: string
+  popularity?: number
+  date?: number
+  rating?: number
+  trailer?: { site: string; id: string }
+  artwork?: string
   english: string
   cover: string
   description: string
@@ -20,21 +26,59 @@ export type Collection = {
   count: number
   capped: boolean
 }
-export type Tier = { key: string; name: string; color: string; ids: number[] }
+export type Tier = { height?: number; key: string; name: string; color: string; ids: number[] }
 export type Board = {
+  id: string
+  name: string
   userId: number
   tiers: Tier[]
   included: string[]
   skipped: number[]
   revision: number
 }
-export type Preferences = { width: number; numbers: boolean; scores: boolean }
-export const defaults: Preferences = { width: 33, numbers: true, scores: true }
+export const sortLabels = {
+  original: 'List order',
+  title: 'Title',
+  rating: 'Personal score',
+  popularity: 'Popularity',
+  date: 'Release date',
+}
+export type Sort = keyof typeof sortLabels
+export type Language = 'romaji' | 'english' | 'native'
+export const defaults = {
+  width: 33,
+  numbers: true,
+  scores: true,
+  swapped: false,
+  collapsed: false,
+  compact: false,
+  light: false,
+  poster: 0,
+  height: 0,
+  label: 0,
+  gap: 7,
+  titles: false,
+  background: '',
+  language: 'romaji' as Language,
+  alternate: true,
+  synopsis: true,
+  year: true,
+  episodes: true,
+  sort: 'original' as Sort,
+  reverse: false,
+}
+export type Preferences = typeof defaults
+
+export function titleOf(anime: Anime, language: Language) {
+  return (language === 'english' ? anime.english : language === 'native' ? anime.native : '') || anime.title
+}
 
 export const colors = ['#ff7d88', '#ffad6f', '#ffda72', '#84dfac', '#83c1ff', '#b596fa']
 
 export function newBoard(userId: number, included: string[]): Board {
   return {
+    id: crypto.randomUUID(),
+    name: 'My tier list',
     userId,
     included,
     skipped: [],
@@ -95,11 +139,11 @@ export function reorder(board: Board, key: string, index: number): Board {
   return { ...board, tiers }
 }
 
-export function mergeRefresh(previous: Collection, current: Collection, board: Board) {
+export function mergeRefresh(previous: Collection, current: Collection, board: Board, others: Board[] = []) {
   if (previous.userId !== current.userId || current.userId !== board.userId)
     throw new Error('This profile changed. Your saved collection was kept.')
   const anime = { ...current.anime }
-  for (const id of board.tiers.flatMap((t) => t.ids)) {
+  for (const id of [board, ...others].flatMap((b) => b.tiers.flatMap((t) => t.ids))) {
     if (!anime[id] && previous.anime[id]) anime[id] = { ...previous.anime[id], unavailable: true }
   }
   return { ...current, anime }

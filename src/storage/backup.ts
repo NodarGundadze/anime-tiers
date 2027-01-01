@@ -1,0 +1,103 @@
+import { z } from 'zod/mini'
+import type { Board, Collection } from '../ranking/model'
+
+const id = z.int().check(z.positive(), z.maximum(2147483647))
+const label = (max: number) => z.string().check(z.trim(), z.minLength(1), z.maxLength(max))
+const schema = z.object({
+  format: z.literal('anime-tiers'),
+  version: z.literal(1),
+  userId: id,
+  name: label(60),
+  included: z.array(label(256)),
+  skipped: z.array(id),
+  tiers: z
+    .array(
+      z.object({
+        name: label(32),
+        color: z.string().check(z.regex(/^#[a-f0-9]{6}$/i)),
+        height: z.optional(z.int().check(z.minimum(80), z.maximum(320))),
+        ids: z.array(id),
+      }),
+    )
+    .check(z.minLength(1)),
+  titles: z.array(z.object({ id, title: label(1024) })),
+})
+
+export function backup(board: Board, profile: Collection) {
+  const { name, userId, included, skipped, tiers } = board
+  return JSON.stringify(
+    {
+      format: 'anime-tiers',
+      version: 1,
+      userId,
+      name,
+      included,
+      skipped,
+      tiers: tiers.map(({ name, color, height, ids }) => ({ name, color, height, ids })),
+      titles: tiers.flatMap((t) => t.ids.map((id) => ({ id, title: profile.anime[id].title }))),
+    },
+    null,
+    2,
+  )
+}
+
+export function restoreBackup(text: string, profile: Collection) {
+  let raw: unknown
+  try {
+    raw = JSON.parse(text)
+  } catch {
+    throw new Error('Choose a valid JSON backup.')
+  }
+  const result = schema.safeParse(raw)
+  if (!result.success) throw new Error('This file is not a supported Anime Tiers backup.')
+  const { userId, name, included, skipped, tiers, titles } = result.data
+  if (profile.userId !== userId)
+    throw new Error('Switch to the AniList profile that created this file, then import it again.')
+  const ids = tiers.flatMap((t) => t.ids)
+  if (new Set([...ids, ...skipped]).size !== ids.length + skipped.length)
+    throw new Error('A title appears more than once in this backup.')
+  const anime = { ...profile.anime }
+  const fallback = new Map(titles.map((t) => [t.id, t.title]))
+  for (const id of ids) {
+    if (!anime[id])
+      anime[id] = {
+        id,
+        title: fallback.get(id) || 'Anime #' + id,
+        english: '',
+        cover: '',
+        description: '',
+        year: null,
+        episodes: null,
+        score: '',
+        unavailable: true,
+      }
+  }
+  const board: Board = {
+    id: crypto.randomUUID(),
+    name,
+    userId,
+    revision: 0,
+    included,
+    skipped,
+    tiers: tiers.map((t) => ({ ...t, key: crypto.randomUUID() })),
+  }
+  return { board, collection: { ...profile, anime } }
+}
+
+export function uniqueName(name: string, lists: Board[]) {
+  const names = new Set(lists.map((b) => b.name.toLowerCase()))
+  let candidate = name
+  for (let i = 2; names.has(candidate.toLowerCase()); i++) {
+    const suffix = ' (' + i + ')'
+    candidate = name.slice(0, 60 - suffix.length).trimEnd() + suffix
+  }
+  return candidate
+}
+
+export function download(blob: Blob, name: string) {
+  const link = document.createElement('a')
+  link.href = URL.createObjectURL(blob)
+  link.download = name.replace(/[\\/:*?"<>|]/g, '-')
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(link.href), 60000)
+}

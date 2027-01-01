@@ -1,7 +1,14 @@
-import { memo, useEffect, useRef, useState } from 'react'
+import { contrast } from '../ranking/contrast'
+import { memo, useMemo, useEffect, useRef, useState } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import {
   ArrowUpRight,
+  ArrowDownWideNarrow,
+  ArrowUpNarrowWide,
+  Search,
+  Shuffle,
+  Scan,
+  Rows3,
   CalendarDays,
   CheckCheck,
   ChevronRight,
@@ -16,12 +23,14 @@ import {
   Undo2,
 } from 'lucide-react'
 import { useHandle } from '../ranking/drag'
-import { place, type Anime, type queueFor } from '../ranking/model'
-import { changeBoard, useApp } from '../store'
+import { Trailer } from './Trailer'
+import { order, shuffle } from './order'
+import { titleOf, sortLabels, type Sort, place, type Anime, type queueFor } from '../ranking/model'
+import { preferences, changeBoard, useApp } from '../store'
 import { Cover, Modal } from '../ui'
 
 export function Metadata({ anime }: { anime: Anime }) {
-  const scores = useApp((s) => s.prefs.scores)
+  const { scores, year, episodes } = useApp((s) => s.prefs)
   return (
     <div className="metadata flex items-center">
       {scores && anime.score && (
@@ -30,13 +39,13 @@ export function Metadata({ anime }: { anime: Anime }) {
           {anime.score}
         </span>
       )}
-      {anime.year && (
+      {year && anime.year && (
         <span>
           <CalendarDays />
           {anime.year}
         </span>
       )}
-      {anime.episodes != null && (
+      {episodes && anime.episodes != null && (
         <span>
           <Tv />
           {anime.episodes} ep
@@ -48,11 +57,14 @@ export function Metadata({ anime }: { anime: Anime }) {
 }
 
 function Titles({ anime }: { anime: Anime }) {
+  const { language, alternate } = useApp((s) => s.prefs)
+  const title = titleOf(anime, language)
+  const other = title === anime.title ? anime.english : anime.title
   return (
     <>
-      <h3>{anime.title}</h3>
-      {anime.english && anime.title.toLowerCase() !== anime.english.toLowerCase() && (
-        <div className="english">{anime.english}</div>
+      <h3>{title}</h3>
+      {alternate && other && title.toLowerCase() !== other.toLowerCase() && (
+        <div className="english">{other}</div>
       )}
     </>
   )
@@ -70,9 +82,17 @@ export function AnimeInfo({ anime, close }: { anime: Anime; close: () => void })
         <div>
           <Titles anime={anime} />
           <Metadata anime={anime} />
-          <a target="_blank" rel="noreferrer" href={'https://anilist.co/anime/' + anime.id} className="link">
-            View on AniList <ExternalLink />
-          </a>
+          <div className="flex gap-5">
+            <Trailer anime={anime} />
+            <a
+              target="_blank"
+              rel="noreferrer"
+              href={'https://anilist.co/anime/' + anime.id}
+              className="link"
+            >
+              View on AniList <ExternalLink />
+            </a>
+          </div>
         </div>
       </div>
       {anime.unavailable && (
@@ -113,13 +133,6 @@ export function AnimeInfo({ anime, close }: { anime: Anime; close: () => void })
   )
 }
 
-export function contrast(color: string) {
-  const channels = [1, 3, 5]
-    .map((i) => parseInt(color.slice(i, i + 2), 16) / 255)
-    .map((c) => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4)))
-  return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2] > 0.19 ? '#141525' : '#fff'
-}
-
 type OpenInfo = (id: number) => void
 const AnimeCard = memo(function AnimeCard({
   anime,
@@ -130,13 +143,14 @@ const AnimeCard = memo(function AnimeCard({
   open: OpenInfo
   skipped: boolean
 }) {
+  const { language, synopsis, compact } = useApp((s) => s.prefs)
   const { handle, isDragging } = useHandle({ type: 'anime', id: anime.id })
   return (
     <article className={'anime-card' + (isDragging ? ' lifting' : '')}>
       <div
         {...handle}
         className="card-body"
-        aria-label={anime.title}
+        aria-label={titleOf(anime, language)}
         onKeyDown={(e) => {
           if (e.key === 'Enter') open(anime.id)
         }}
@@ -149,9 +163,10 @@ const AnimeCard = memo(function AnimeCard({
           <GripVertical className="card-grip" />
           <Titles anime={anime} />
           <Metadata anime={anime} />
-          <p>{anime.description || 'No synopsis available.'}</p>
+          {synopsis && !compact && <p>{anime.description || 'No synopsis available.'}</p>}
         </div>
       </div>
+      <Trailer anime={anime} small />
       <div className="card-actions flex items-center">
         <button className="link" onClick={() => open(anime.id)}>
           Details <ChevronRight />
@@ -186,6 +201,41 @@ const AnimeCard = memo(function AnimeCard({
   )
 })
 
+function FocusCard({ anime, open }: { anime: Anime; open: OpenInfo }) {
+  const tiers = useApp((s) => s.board!.tiers)
+  return (
+    <article className="focus-card">
+      <div className="focus-art">
+        <Cover anime={anime} />
+      </div>
+      <Titles anime={anime} />
+      <Metadata anime={anime} />
+      <div className="choices flex flex-wrap gap-2">
+        {tiers.map((t) => (
+          <button
+            key={t.key}
+            style={{ backgroundColor: t.color, color: contrast(t.color) }}
+            onClick={() => changeBoard((b) => place(b, anime.id, { key: t.key }))}
+          >
+            {t.name}
+          </button>
+        ))}
+      </div>
+      <div className="flex gap-4 my-4">
+        <button className="link" onClick={() => open(anime.id)}>
+          Details <ChevronRight />
+        </button>
+        <Trailer anime={anime} />
+        <button className="link ml-auto" onClick={() => changeBoard((b) => place(b, anime.id, 'skip'))}>
+          <SkipForward />
+          Skip
+        </button>
+      </div>
+      <p>{anime.description || 'No synopsis available.'}</p>
+    </article>
+  )
+}
+
 export function CollectionPanel({
   queue,
   lists,
@@ -204,21 +254,46 @@ export function CollectionPanel({
   const profile = useApp((s) => s.collection!)
   const included = useApp((s) => s.board!.included)
   const [later, setLater] = useState(false)
-  const ids = later ? queue.skipped : queue.unranked
+  const prefs = useApp((s) => s.prefs)
+  const [search, find] = useState('')
+  const [focus, setFocus] = useState(false)
+  const [random, randomize] = useState<Map<number, number>>()
+  const source = later ? queue.skipped : queue.unranked
+  const shuffled = later ? undefined : random
+  const ids = useMemo(
+    () => order(source, profile.anime, prefs, search, shuffled),
+    [source, profile, prefs, search, shuffled],
+  )
+  const ascending = (prefs.sort === 'title') !== prefs.reverse
+  const resetSort = (sort: Sort) => {
+    randomize(undefined)
+    preferences({ sort, reverse: false })
+  }
+  useEffect(() => {
+    randomize(undefined)
+  }, [prefs.sort, prefs.reverse])
+  const old =
+    profile.count > 0 &&
+    profile.anime[profile.lists.find((l) => l.ids.length)?.ids[0] ?? -1]?.native === undefined
   const viewport = useRef<HTMLDivElement>(null)
   const virtual = useVirtualizer({
-    count: ids.length,
+    count: focus ? 0 : ids.length,
     getScrollElement: () => viewport.current,
-    estimateSize: () => 196,
+    estimateSize: () => (prefs.compact ? 107 : 196),
     getItemKey: (index) => ids[index],
     overscan: 4,
   })
+  const focusedId = focus ? ids[0] : undefined
   useEffect(() => {
     viewport.current?.scrollTo(0, 0)
-  }, [later, included])
+  }, [later, included, search, shuffled, prefs.sort, prefs.reverse, focus, focusedId])
+  useEffect(() => virtual.measure(), [virtual, prefs.compact])
 
   return (
-    <aside className={'collection' + (returning ? ' returning' : '')} aria-label="Collection">
+    <aside
+      className={'collection' + (prefs.compact ? ' compact' : '') + (returning ? ' returning' : '')}
+      aria-label="Collection"
+    >
       <div className="collection-head">
         <div className="flex items-center gap-2">
           <h2>Collection</h2>
@@ -237,18 +312,95 @@ export function CollectionPanel({
             Lists <span>{profile.lists.filter((l) => included.includes(l.key)).length}</span>
           </button>
         </div>
+        <div className="search-tools">
+          <label className="search-box">
+            <Search />
+            <input
+              type="search"
+              placeholder="Search anime"
+              aria-label="Search anime"
+              value={search}
+              onChange={(e) => find(e.target.value)}
+            />
+          </label>
+          <select
+            aria-label="Sort anime"
+            title="Sort anime"
+            value={shuffled ? 'shuffle' : prefs.sort}
+            onChange={(e) => resetSort(e.target.value as Sort)}
+          >
+            {shuffled && (
+              <option value="shuffle" disabled>
+                Shuffled
+              </option>
+            )}
+            {Object.entries(sortLabels).map(([key, name]) => (
+              <option key={key} value={key}>
+                {name}
+              </option>
+            ))}
+          </select>
+          {prefs.sort !== 'original' && !shuffled && (
+            <button
+              className="icon"
+              title={ascending ? 'Sort descending' : 'Sort ascending'}
+              aria-label="Reverse sort"
+              onClick={() => preferences({ reverse: !prefs.reverse })}
+            >
+              {ascending ? <ArrowUpNarrowWide /> : <ArrowDownWideNarrow />}
+            </button>
+          )}
+        </div>
         <div className="tabs flex">
           <button aria-pressed={!later} onClick={() => setLater(false)}>
             Unranked <span>{queue.unranked.length.toLocaleString()}</span>
           </button>
-          <button aria-pressed={later} onClick={() => setLater(true)}>
+          <button
+            aria-pressed={later}
+            onClick={() => {
+              setFocus(false)
+              setLater(true)
+            }}
+          >
             Skipped <span>{queue.skipped.length.toLocaleString()}</span>
           </button>
+          <div className="ml-auto flex controls">
+            {!later && (
+              <button
+                className="icon"
+                title="Shuffle remaining anime"
+                aria-label="Shuffle remaining anime"
+                disabled={source.length < 2}
+                onClick={() => randomize(shuffle(source))}
+              >
+                <Shuffle />
+              </button>
+            )}
+            <button
+              className="icon"
+              aria-pressed={focus}
+              title={focus ? 'Exit focus mode' : 'Focus mode'}
+              aria-label={focus ? 'Exit focus mode' : 'Focus mode'}
+              onClick={() => {
+                setLater(false)
+                setFocus(!focus)
+              }}
+            >
+              {focus ? <Rows3 /> : <Scan />}
+            </button>
+          </div>
         </div>
       </div>
+      {old && (
+        <button className="link py-2" onClick={refresh} disabled={busy}>
+          Refresh for popularity, native titles and trailers
+        </button>
+      )}
       {profile.capped && <p className="px-5 py-2">AniList returned the latest 11,000 anime.</p>}
       <div ref={viewport} data-scroll className="cards-scroll">
-        {ids.length > 0 ? (
+        {ids.length && focus ? (
+          <FocusCard key={ids[0]} anime={profile.anime[ids[0]]} open={open} />
+        ) : ids.length > 0 ? (
           <>
             <div style={{ height: virtual.getTotalSize(), position: 'relative' }}>
               {virtual.getVirtualItems().map((item) => (
@@ -263,13 +415,13 @@ export function CollectionPanel({
                 </div>
               ))}
             </div>
-            {later && (
+            {later && !search && (
               <button
                 onClick={() =>
-                  changeBoard((b) => ({
-                    ...b,
-                    skipped: b.skipped.filter((id) => !queue.skipped.includes(id)),
-                  }))
+                  changeBoard((b) => {
+                    const restored = new Set(queue.skipped)
+                    return { ...b, skipped: b.skipped.filter((id) => !restored.has(id)) }
+                  })
                 }
                 className="secondary w-full"
               >
@@ -278,6 +430,14 @@ export function CollectionPanel({
               </button>
             )}
           </>
+        ) : search.trim() ? (
+          <div className="empty">
+            <Search />
+            <b>No matching anime</b>
+            <button className="link" onClick={() => find('')}>
+              Clear search
+            </button>
+          </div>
         ) : (
           <div className="empty">
             <CheckCheck />

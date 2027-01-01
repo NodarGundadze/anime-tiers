@@ -1,13 +1,16 @@
+import { readFile } from 'node:fs/promises'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 
 const entry = (id: number) => ({
   mediaId: id,
-  score: 9.2,
+  score: id === 3 ? 9.9 : 9.2,
   media: {
-    title: { romaji: 'Anime ' + id, english: 'English ' + id },
+    title: { romaji: 'Anime ' + id, english: 'English ' + id, native: '作品' + id },
+    popularity: id * 10,
+    trailer: id === 1 ? { site: 'youtube', id: 'example' } : null,
     episodes: 12,
     description: 'Synopsis &amp; details<br><script>blocked()</script>',
-    startDate: { year: 2024 },
+    startDate: { year: 2024, month: id === 7 ? 12 : 1, day: 3 },
   },
 })
 
@@ -281,4 +284,224 @@ test('profile switching keeps separate local rankings and reuses a fresh cache',
     await expect(page.locator('.account')).toContainText(name)
     await expect(posters(page)).toHaveCount(name === 'other' ? 0 : 1)
   }
+})
+
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+
+test('Phase 2 history, reset, named lists, refresh and restart', async ({ page }) => {
+  await start(page)
+  await chooseTier(page)
+  await button(page, 'Undo').click()
+  await expect(posters(page)).toHaveCount(0)
+  await button(page, 'Redo').click()
+  await expect(posters(page)).toHaveCount(1)
+  await button(page, 'Reset rankings').click()
+  await page.locator('dialog .danger').click()
+  await button(page, 'Undo').click()
+  await expect(posters(page)).toHaveCount(1)
+  const list = page.locator('.board-name')
+  await list.click()
+  await button(page, 'Duplicate').click()
+  await page.getByLabel('List name').fill('Favorites')
+  await button(page, 'Duplicate').click()
+  await expect(list).toHaveText('Favorites')
+  await expect(posters(page)).toHaveCount(1)
+  await expect(button(page, 'Undo')).toBeDisabled()
+  await chooseTier(page, 'A')
+  await list.click()
+  await button(page, 'New tier list').click()
+  await page.getByLabel('List name').fill('Fresh')
+  await button(page, 'Create list').click()
+  await expect(page.locator('.poster')).toHaveCount(0)
+  await button(page, 'Refresh collection').click()
+  await expect(page.locator('.toast')).toContainText('Collection refreshed')
+  await list.click()
+  await page.locator('.library').getByText('Favorites').click()
+  await expect(page.locator('.poster')).toHaveCount(2)
+  await expect(page.locator('.removed')).toHaveCount(1)
+  await list.click()
+  await page.locator('.library').getByText('My tier list').click()
+  await expect(page.locator('.poster')).toHaveCount(1)
+  await list.click()
+  await button(page, 'Rename').click()
+  await page.getByLabel('List name').fill('Original')
+  await button(page, 'Rename').click()
+  await expect(page.getByText('Saved locally')).toBeVisible()
+  await page.reload()
+  await expect(list).toHaveText('Original')
+  await expect(posters(page)).toHaveCount(1)
+  await list.click()
+  await button(page, 'Delete').click()
+  await button(page, 'Delete list').click()
+  await expect(list).toHaveText('Favorites')
+  await expect(page.locator('.poster')).toHaveCount(2)
+})
+
+test('Phase 2 language, search, ordering, shuffle, focus ranking and trailer', async ({ page }) => {
+  await page.route('https://www.youtube-nocookie.com/**', (r) => r.fulfill({ body: 'trailer' }))
+  await start(page)
+  const card = page.locator('.card-body').first()
+  const search = page.getByLabel('Search anime')
+  const sort = page.getByLabel('Sort anime')
+  await button(page, 'Watch trailer').click()
+  await expect(page.locator('iframe')).toHaveAttribute('src', /embed\/example/)
+  await button(page, 'Close').click()
+  await search.fill('english 22')
+  await expect(card).toHaveAttribute('aria-label', 'Anime 22')
+  await search.fill('作品33')
+  await expect(card).toHaveAttribute('aria-label', 'Anime 33')
+  await search.fill('')
+  for (const [by, id] of [
+    ['rating', 3],
+    ['date', 7],
+    ['popularity', 40],
+    ['title', 1],
+  ] as const) {
+    await sort.selectOption(by)
+    await expect(card).toHaveAttribute('aria-label', 'Anime ' + id)
+  }
+  await button(page, 'Reverse sort').click()
+  await expect(card).toHaveAttribute('aria-label', 'Anime 40')
+  await button(page, 'Shuffle remaining anime').click()
+  await expect(sort).toHaveValue('shuffle')
+  const first = await card.getAttribute('aria-label')
+  await button(page, 'Focus mode').click()
+  await expect(page.locator('.focus-card h3')).toHaveText(first!)
+  await page.locator('.focus-card .choices button').first().click()
+  await expect(posters(page)).toHaveAttribute('aria-label', first!)
+  await expect(page.locator('.focus-card h3')).not.toHaveText(first!)
+  await button(page, 'Undo').click()
+  await expect(page.locator('.focus-card h3')).toHaveText(first!)
+  await button(page, 'Skip').click()
+  await expect(page.getByText('Skipped 1')).toBeVisible()
+  await button(page, 'Exit focus mode').click()
+  await button(page, 'Settings').click()
+  await button(page, 'Content').click()
+  await page.getByLabel('Preferred title').selectOption('english')
+  await page.getByLabel('Show personal scores').uncheck()
+  await button(page, 'Done').click()
+  await expect(card).toHaveAttribute('aria-label', /^English /)
+  await expect(page.locator('.score')).toHaveCount(0)
+})
+
+test('Phase 2 export PNG, restore downloaded JSON as a new list and reject invalid input', async ({
+  page,
+}) => {
+  await start(page)
+  await chooseTier(page)
+  await button(page, 'Skip').first().click()
+  await button(page, 'Export').click()
+  const png = page.waitForEvent('download')
+  await button(page, 'Download PNG').click()
+  const bytes = await readFile(await (await png).path())
+  expect(bytes.subarray(1, 4).toString()).toBe('PNG')
+  expect(bytes.readUInt32BE(16)).toBe(2560)
+  expect(bytes.readUInt32BE(20)).toBeGreaterThan(1400)
+  await button(page, 'JSON backup').click()
+  const json = page.waitForEvent('download')
+  await button(page, 'Download JSON').click()
+  const buffer = await readFile(await (await json).path())
+  expect(JSON.parse(buffer.toString()).tiers[0].ids).toEqual([1])
+  await button(page, 'Close').click()
+  await chooseTier(page, 'A')
+  await page.locator('.board-name').click()
+  const file = page.locator('input[type=file]')
+  await file.setInputFiles({ name: 'error.json', mimeType: 'application/json', buffer: Buffer.from('oops') })
+  await expect(page.getByRole('alert')).toContainText('valid JSON')
+  await file.setInputFiles({ name: 'copy.json', mimeType: 'application/json', buffer })
+  await expect(page.locator('.board-name')).toHaveText('My tier list (2)')
+  await expect(page.locator('.poster')).toHaveCount(1)
+  await expect(page.getByText('Skipped 1')).toBeVisible()
+  await page.locator('.board-name').click()
+  await page.locator('.library').getByText('My tier list', { exact: true }).click()
+  await expect(page.locator('.poster')).toHaveCount(2)
+})
+
+test('Phase 2 appearance, swapped resizing, compact cards, collapse and fullscreen', async ({ page }) => {
+  await start(page)
+  await button(page, 'Settings').click()
+  for (const name of ['Swap panels', 'Show titles below posters', 'Compact cards'])
+    await page.getByLabel(name).check()
+  await button(page, 'Appearance').click()
+  await page.getByLabel('Light theme').check()
+  await page.getByLabel('Poster width').press('End')
+  await page.getByLabel('Poster spacing').press('Home')
+  await page.getByLabel('Tier background').fill('#254871')
+  await button(page, 'Done').click()
+  const split = page.getByRole('separator')
+  await drag(page, split, page.locator('.panels'), 0.6)
+  await expect(split).toHaveAttribute('aria-valuenow', '40')
+  await drag(page, page.locator('.card-body').first(), page.locator('[data-row="S"]'))
+  await expect(page.locator('.poster-caption')).toHaveText('Anime 1')
+  await expect(page.locator('.poster')).toHaveCSS('width', '140px')
+  await button(page, 'Hide collection').click({ delay: 100 })
+  await expect(page.locator('.collection')).toBeHidden()
+  await expect(page.getByText('Saved locally')).toBeVisible()
+  await page.reload()
+  await button(page, 'Show collection').click()
+  await expect(page.locator('.compact .card-body').first()).toBeVisible()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+  await expect(page.locator('.tier-row').first()).toHaveCSS('background-color', 'rgb(37, 72, 113)')
+  await expect(split).toHaveAttribute('aria-valuenow', '40')
+  await button(page, 'Fullscreen tier list').click()
+  await expect(page.locator('.collection')).toBeHidden()
+  await button(page, 'Exit fullscreen').click()
+  await expect(page.locator('.collection')).toBeVisible()
+})
+test('Phase 2 opens an existing Phase 1 browser save and adds metadata on refresh', async ({ page }) => {
+  await start(page)
+  await chooseTier(page)
+  await expect(page.getByText('Saved locally')).toBeVisible()
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        const open = indexedDB.open('anime-tiers')
+        open.onerror = () => reject(open.error)
+        open.onsuccess = () => {
+          const db = open.result
+          const tx = db.transaction(['boards', 'profiles', 'settings'], 'readwrite')
+          const boards = tx.objectStore('boards')
+          const old = boards.get(7)
+          old.onsuccess = () => {
+            const { userId, tiers, revision, included } = old.result
+            boards.put({ userId, tiers, revision, included, skipped: [3] })
+          }
+          const profiles = tx.objectStore('profiles')
+          const profile = profiles.get(7)
+          profile.onsuccess = () => {
+            for (const item of Object.values(profile.result.anime) as Record<string, unknown>[]) {
+              for (const key of ['native', 'trailer', 'popularity', 'rating', 'date', 'artwork'])
+                delete item[key]
+            }
+            profiles.put(profile.result)
+          }
+          tx.objectStore('settings').put(
+            { active: 7, prefs: { width: 41, numbers: false, scores: true } },
+            'workspace',
+          )
+          tx.oncomplete = () => {
+            db.close()
+            resolve()
+          }
+          tx.onabort = () => reject(tx.error)
+        }
+      }),
+  )
+  await page.reload()
+  await expect(page.locator('.board-name')).toHaveText('My tier list')
+  await expect(page.getByRole('separator')).toHaveAttribute('aria-valuenow', '41')
+  await expect(posters(page)).toHaveAttribute('aria-label', 'Anime 1')
+  await expect(page.locator('.number')).toHaveCount(0)
+  await expect(page.getByText('Skipped 1')).toBeVisible()
+  const refresh = page.getByText('Refresh for popularity', { exact: false })
+  await refresh.click()
+  await expect(refresh).toHaveCount(0)
+  await expect(page.locator('.toast')).toContainText('Collection refreshed')
+  await page.getByLabel('Sort anime').selectOption('popularity')
+  await expect(page.locator('.card-body').first()).toHaveAttribute('aria-label', 'Anime 41')
+  await expect(page.getByText('Saved locally')).toBeVisible()
+  await page.reload()
+  await expect(posters(page)).toHaveAttribute('aria-label', 'Anime 1')
+  await expect(page.locator('.removed')).toHaveCount(1)
+  await expect(page.getByLabel('Sort anime')).toHaveValue('popularity')
 })

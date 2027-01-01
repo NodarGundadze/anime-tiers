@@ -3,8 +3,9 @@ import { createPortal } from 'react-dom'
 import { Ellipsis, GripVertical, MousePointer2 } from 'lucide-react'
 import { changeBoard, useApp } from '../store'
 import { Cover } from '../ui'
-import { contrast, Metadata } from '../collection/Collection'
-import { place, positionIndex, type Anime, type Tier } from './model'
+import { contrast } from './contrast'
+import { Metadata } from '../collection/Collection'
+import { titleOf, place, positionIndex, type Anime, type Tier } from './model'
 import { useHandle, type Preview } from './drag'
 
 function animateOrder(grid: Element) {
@@ -28,7 +29,12 @@ function animateOrder(grid: Element) {
 function Position({ index, row, anime }: { index: number; row: Tier; anime: Anime }) {
   const [editing, edit] = useState(false)
   const cancelled = useRef(false)
-  const label = 'Position of ' + anime.title
+  const label =
+    'Position of ' +
+    titleOf(
+      anime,
+      useApp((s) => s.prefs.language),
+    )
   return editing ? (
     <input
       className="number"
@@ -87,7 +93,8 @@ const Poster = memo(function Poster({
   open: Open
 }) {
   const anime = useApp((s) => s.collection!.anime[id])
-  const numbers = useApp((s) => s.prefs.numbers)
+  const { numbers, titles, language } = useApp((s) => s.prefs)
+  const title = titleOf(anime, language)
   const { handle, isDragging } = useHandle({ type: 'anime', id })
   const [hover, setHover] = useState<{ x: number; y: number; above: boolean }>()
   useEffect(() => {
@@ -115,7 +122,7 @@ const Poster = memo(function Poster({
       <button
         {...handle}
         className="cover-button"
-        aria-label={anime.title}
+        aria-label={title}
         onMouseEnter={(e) => preview(e.currentTarget)}
         onFocus={(e) => {
           if (e.target.matches(':focus-visible')) preview(e.target)
@@ -129,6 +136,11 @@ const Poster = memo(function Poster({
       >
         <Cover anime={anime} />
       </button>
+      {titles && (
+        <span className="poster-caption" title={title}>
+          {title}
+        </span>
+      )}
       {anime.unavailable && (
         <span className="removed" title="No longer in this collection">
           !
@@ -146,7 +158,7 @@ const Poster = memo(function Poster({
               transform: hover.above ? 'translate(-50%,-100%)' : 'translateX(-50%)',
             }}
           >
-            <b>{anime.title}</b>
+            <b>{title}</b>
             <Metadata anime={anime} />
           </div>,
           document.body,
@@ -175,6 +187,7 @@ const Row = memo(function Row({
   return (
     <section
       data-row={row.key}
+      style={{ minHeight: row.height }}
       className={'tier-row' + effect + (isDragging ? ' lifting' : '')}
       aria-label={'Tier ' + row.name}
     >
@@ -241,9 +254,23 @@ const Row = memo(function Row({
 
 export function Tiers({ open, edit, drag }: { open: Open; edit: (key: string) => void; drag?: Preview }) {
   const tiers = useApp((s) => s.board!.tiers)
+  const { poster, height, label, gap, background } = useApp((s) => s.prefs)
   const empty = tiers.every((t) => !t.ids.length)
   return (
-    <div className="tier-scroll" data-scroll>
+    <div
+      className="tier-scroll"
+      data-scroll
+      style={
+        {
+          '--poster-width': poster ? poster + 'px' : undefined,
+          '--tier-height': height ? height + 'px' : undefined,
+          '--tier-label': label ? label + 'px' : undefined,
+          '--spacing': gap + 'px',
+          '--canvas': background || undefined,
+          '--caption': background ? contrast(background) : undefined,
+        } as React.CSSProperties
+      }
+    >
       {tiers.map((row, index) => (
         <Row
           key={row.key}

@@ -184,7 +184,7 @@ export function SwitchProfile({ close }: { close: () => void }) {
   return (
     <Modal title="Switch profile" close={close}>
       <p className="mb-5">
-        Each profile has its own ranking saved in this browser. Enter a username to import or resume a
+        Each profile has its own tier lists saved in this browser. Enter a username to import or resume a
         collection.
       </p>
       <ImportForm done={close} />

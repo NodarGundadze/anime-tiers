@@ -11,8 +11,9 @@ const query = `query ImportAnime($name: String, $id: Int, $chunk: Int!) {
         mediaId score
         media {
           title { romaji english native }
-          coverImage { large }
-          description(asHtml: false) episodes startDate { year }
+          coverImage { large extraLarge }
+          popularity trailer { site id }
+          description(asHtml: false) episodes startDate { year month day }
         }
       }
     }
@@ -41,10 +42,12 @@ const resultSchema = z.object({
           media: z.nullish(
             z.object({
               title: z.nullish(z.object({ romaji: maybeText, english: maybeText, native: maybeText })),
-              coverImage: z.nullish(z.object({ large: maybeText })),
+              coverImage: z.nullish(z.object({ large: maybeText, extraLarge: maybeText })),
+              popularity: maybeNumber,
+              trailer: z.nullish(z.object({ site: maybeText, id: maybeText })),
               description: maybeText,
               episodes: maybeNumber,
-              startDate: z.nullish(z.object({ year: maybeNumber })),
+              startDate: z.nullish(z.object({ year: maybeNumber, month: maybeNumber, day: maybeNumber })),
             }),
           ),
         }),
@@ -149,6 +152,17 @@ export async function importCollection(
         anime[id] = {
           id,
           title: title?.romaji || title?.english || title?.native || 'Anime #' + id,
+          native: title?.native || '',
+          popularity: media?.popularity ?? undefined,
+          rating: score || undefined,
+          date: media?.startDate?.year
+            ? media.startDate.year * 10000 + (media.startDate.month || 0) * 100 + (media.startDate.day || 0)
+            : undefined,
+          artwork: media?.coverImage?.extraLarge || '',
+          trailer:
+            media?.trailer?.site && media.trailer.id
+              ? { site: media.trailer.site, id: media.trailer.id }
+              : undefined,
           english: title?.english || '',
           cover: media?.coverImage?.large || '',
           description: description(media?.description),

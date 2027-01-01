@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { CircleHelp, CloudDownload, Grip, Hash, Layers, LockKeyhole, X } from 'lucide-react'
-import type { Anime, Collection } from './ranking/model'
+import { useApp } from './store'
+import { titleOf, type Anime, type Collection } from './ranking/model'
 
 export function Brand() {
   return (
@@ -90,6 +91,14 @@ export function Help({ compact = false }: { compact?: boolean }) {
                 Drag a poster or edit its number and press Enter. Drop it back in the collection to unrank it.
               </p>
             </div>
+            <Layers />
+            <div>
+              <b>Manage tier lists</b>
+              <p>
+                Click the list name to create, duplicate or restore a list. Export saves an image or a JSON
+                backup.
+              </p>
+            </div>
             <LockKeyhole />
             <div>
               <b>Saved on this device</b>
@@ -125,12 +134,13 @@ export function Avatar({ profile }: { profile: Collection }) {
 }
 
 export function Cover({ anime }: { anime: Anime }) {
+  const language = useApp((s) => s.prefs.language)
   const [broken, setBroken] = useState('')
   if (!anime.cover || broken === anime.cover)
     return (
       <div className="missing">
         <Layers />
-        <span>{anime.title}</span>
+        <span>{titleOf(anime, language)}</span>
       </div>
     )
   return (

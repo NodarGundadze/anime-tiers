@@ -1,6 +1,21 @@
 import { useEffect, useMemo, useState, type PointerEvent } from 'react'
-import { Check, ChevronDown, LoaderCircle, Plus, RotateCcw, Settings as Gear } from 'lucide-react'
-import { changeBoard, notify, preferences, refreshBoard, useApp } from '../store'
+import { Library } from './Library'
+import { ExportDialog } from './ExportDialog'
+import {
+  Undo2,
+  Redo2,
+  Download,
+  Maximize,
+  Minimize,
+  PanelLeft,
+  Check,
+  ChevronDown,
+  LoaderCircle,
+  Plus,
+  RotateCcw,
+  Settings as Gear,
+} from 'lucide-react'
+import { travel, changeBoard, notify, preferences, refreshBoard, useApp } from '../store'
 import { importCollection } from '../anilist/client'
 import { ListPicker, SwitchProfile } from '../anilist/Import'
 import { AnimeInfo, CollectionPanel } from '../collection/Collection'
@@ -36,7 +51,7 @@ function SaveStatus() {
   )
 }
 
-function useWidth() {
+function useWidth(swapped: boolean) {
   const pref = useApp((s) => s.prefs.width)
   const [value, resize] = useState(pref)
   const [screen, setScreen] = useState(innerWidth)
@@ -52,7 +67,7 @@ function useWidth() {
     resize(width)
     preferences({ width })
   }
-  const pointerWidth = (e: PointerEvent) => clamp((e.clientX / screen) * 100)
+  const pointerWidth = (e: PointerEvent) => clamp(((swapped ? screen - e.clientX : e.clientX) / screen) * 100)
   const divider = (
     <div
       role="separator"
@@ -76,7 +91,7 @@ function useWidth() {
       onKeyDown={(e) => {
         if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
           e.preventDefault()
-          save(clamp(width + (e.key === 'ArrowLeft' ? -1 : 1)))
+          save(clamp(width + ((e.key === 'ArrowLeft') !== swapped ? -1 : 1)))
         }
       }}
     />
@@ -87,8 +102,38 @@ function useWidth() {
 export function Workspace() {
   const profile = useApp((s) => s.collection!)
   const board = useApp((s) => s.board!)
-  const { width, divider, minimum, resize } = useWidth()
-  const [modal, setModal] = useState<'lists' | 'settings' | 'profile' | 'reset' | 'add'>()
+  const prefs = useApp((s) => s.prefs)
+  const undo = useApp((s) => s.past.length > 0)
+  const redo = useApp((s) => s.future.length > 0)
+  const { width, divider, minimum, resize } = useWidth(prefs.swapped)
+  const [full, setFull] = useState(false)
+  const hidden = prefs.collapsed || full
+  const columns = hidden
+    ? 'minmax(0,1fr)'
+    : prefs.swapped
+      ? 'minmax(0,1fr) 0 ' + width + '%'
+      : width + '% 0 minmax(0,1fr)'
+  function fullscreen() {
+    setFull(!full)
+    if (full && document.fullscreenElement) void document.exitFullscreen()
+    if (!full) void document.documentElement.requestFullscreen?.().catch(() => {})
+  }
+  useEffect(() => {
+    const sync = () => setFull(document.fullscreenElement === document.documentElement)
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !document.querySelector('dialog[open], .dragging, input.number'))
+        setFull(false)
+    }
+    document.addEventListener('fullscreenchange', sync)
+    document.addEventListener('keydown', escape)
+    return () => {
+      document.removeEventListener('fullscreenchange', sync)
+      document.removeEventListener('keydown', escape)
+    }
+  }, [])
+  const [modal, setModal] = useState<
+    'lists' | 'settings' | 'profile' | 'reset' | 'add' | 'library' | 'export'
+  >()
   const [info, open] = useState<number>()
   const [editing, edit] = useState<string>()
   const [busy, setBusy] = useState(false)
@@ -114,11 +159,43 @@ export function Workspace() {
     }
   }
   return (
-    <main className="workspace">
+    <main className={'workspace' + (full ? ' fullscreen' : '')}>
       <header className="topbar flex items-center">
         <Brand />
+        <div className="history flex gap-1">
+          <button
+            className="icon"
+            disabled={!undo}
+            aria-label="Undo"
+            title="Undo"
+            onClick={() => travel('past')}
+          >
+            <Undo2 />
+          </button>
+          <button
+            className="icon"
+            disabled={!redo}
+            aria-label="Redo"
+            title="Redo"
+            onClick={() => travel('future')}
+          >
+            <Redo2 />
+          </button>
+          <button
+            className="icon"
+            title={hidden ? 'Show collection' : 'Hide collection'}
+            aria-label={hidden ? 'Show collection' : 'Hide collection'}
+            onClick={() => preferences({ collapsed: !hidden })}
+          >
+            <PanelLeft style={{ transform: prefs.swapped ? 'scaleX(-1)' : undefined }} />
+          </button>
+        </div>
         <div className="ml-auto flex items-center gap-2">
           <SaveStatus />
+          <button className="primary export" onClick={() => setModal('export')}>
+            <Download />
+            Export
+          </button>
           <Help compact />
           <button
             className="icon"
@@ -143,10 +220,16 @@ export function Workspace() {
       <RankingDrag>
         {(drag) => (
           <div
-            className={'panels' + (drag ? ' dragging' : '')}
-            style={{ gridTemplateColumns: width + '% 0 minmax(0,1fr)' }}
+            className={
+              'panels' +
+              (drag ? ' dragging' : '') +
+              (prefs.swapped ? ' swapped' : '') +
+              (hidden ? ' collapsed' : '')
+            }
+            style={{ gridTemplateColumns: columns }}
           >
             <CollectionPanel
+              key={board.id}
               queue={queue}
               open={open}
               lists={lists}
@@ -161,7 +244,17 @@ export function Workspace() {
             {divider}
             <section className="ranking">
               <header className="ranking-head flex items-center">
-                <h2>My tier list</h2>
+                <h2>
+                  <button
+                    className="board-name"
+                    title="Manage tier lists"
+                    aria-label={'Manage tier lists · ' + board.name}
+                    onClick={() => setModal('library')}
+                  >
+                    <span className="truncate">{board.name}</span>
+                    <ChevronDown />
+                  </button>
+                </h2>
                 <div className="progress flex items-center gap-3">
                   <span>
                     <b>{queue.ranked}</b> / {queue.total} ranked
@@ -182,13 +275,23 @@ export function Workspace() {
                 >
                   <RotateCcw />
                 </button>
+                <button
+                  className="icon"
+                  aria-label={full ? 'Exit fullscreen' : 'Fullscreen tier list'}
+                  title={full ? 'Exit fullscreen' : 'Fullscreen tier list'}
+                  onClick={fullscreen}
+                >
+                  {full ? <Minimize /> : <Maximize />}
+                </button>
               </header>
-              <Tiers open={open} edit={edit} drag={drag} />
+              <Tiers key={board.id} open={open} edit={edit} drag={drag} />
             </section>
           </div>
         )}
       </RankingDrag>
-      {modal === 'settings' && <Settings {...{ width, minimum, resize, close, lists }} />}
+      {modal === 'library' && <Library close={close} />}
+      {modal === 'export' && <ExportDialog close={close} />}
+      {modal === 'settings' && <Settings {...{ width, minimum, resize, close, lists, fullscreen }} />}
       {modal === 'profile' && <SwitchProfile close={close} />}
       {modal === 'lists' && (
         <ListPicker
@@ -214,7 +317,7 @@ export function Workspace() {
       {(modal === 'add' || editing) && (
         <TierDialog row={board.tiers.find((t) => t.key === editing)} close={close} />
       )}
-      {info && <AnimeInfo anime={profile.anime[info]} close={close} />}
+      {info && profile.anime[info] && <AnimeInfo anime={profile.anime[info]} close={close} />}
     </main>
   )
 }

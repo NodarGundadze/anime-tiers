@@ -148,7 +148,7 @@
 .tabs {
   gap: 20px;
 }
-.tabs button {
+.tabs > button {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -161,10 +161,10 @@
 .tabs button:hover {
   color: white;
 }
-.tabs button[aria-pressed='true'] {
+.tabs > button[aria-pressed='true'] {
   color: var(--lavender);
 }
-.tabs button[aria-pressed='true']:after {
+.tabs > button[aria-pressed='true']:after {
   content: '';
   position: absolute;
   bottom: -1px;
@@ -173,7 +173,7 @@
   background: #a68bff;
   border-radius: 2px;
 }
-.tabs button[aria-pressed='true'] span {
+.tabs > button[aria-pressed='true'] span {
   background: #302851;
   color: #ccbbff;
 }
@@ -441,11 +441,11 @@ h3 {
 }
 .tier-row {
   flex-shrink: 0;
-  min-height: var(--row);
+  min-height: var(--tier-height, var(--row));
   display: grid;
-  grid-template-columns: clamp(76px, 6vw, 116px) 1fr 42px;
+  grid-template-columns: var(--tier-label, clamp(76px, 6vw, 116px)) minmax(0, 1fr) 42px;
   border-radius: 12px;
-  background: #161a29;
+  background: var(--canvas, var(--row-bg, #161a29));
   box-shadow: inset 0 0 0 1px #272b40;
   position: relative;
 }
@@ -495,21 +495,20 @@ h3 {
   width: 100%;
   display: flex;
   flex-wrap: wrap;
-  gap: 7px;
+  gap: var(--spacing);
 }
 .poster {
-  width: calc(var(--height) * 0.684);
-  height: var(--height);
+  width: min(100%, var(--poster-width, calc(var(--height) * 0.684)));
   position: relative;
   flex: none;
   border-radius: 5px;
-  background: var(--card);
+  color: var(--caption, inherit);
   animation: reveal 0.2s;
 }
 .cover-button {
   display: block;
   width: 100%;
-  height: 100%;
+  aspect-ratio: 0.684;
   cursor: grab;
   touch-action: none;
   overflow: hidden;
@@ -618,7 +617,7 @@ body:has(.dragging) .tooltip {
   background: #6555be;
 }
 .row-active {
-  background: #282142;
+  background: var(--active-row, #282142);
   box-shadow: inset 0 0 0 2px #9276ff;
 }
 .slot-start:after,
@@ -635,11 +634,11 @@ body:has(.dragging) .tooltip {
 }
 .slot-start:after,
 .slot-end:after {
-  inset: 0 auto 0 -5px;
+  inset: 0 auto 0 calc(-1 * var(--spacing) / 2 - 1px);
   width: 3px;
 }
 .slot-end:after {
-  right: -5px;
+  right: calc(-1 * var(--spacing) / 2 - 1px);
   left: auto;
 }
 .row-before:after,
