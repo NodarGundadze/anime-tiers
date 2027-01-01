@@ -1,0 +1,183 @@
+import { z } from 'zod/mini'
+import type { Anime, Collection, List } from '../ranking/model'
+
+const query = `query ImportAnime($name: String, $id: Int, $chunk: Int!) {
+  MediaListCollection(userName: $name, userId: $id, type: ANIME, chunk: $chunk, perChunk: 500) {
+    hasNextChunk
+    user { id name avatar { large } mediaListOptions { scoreFormat } }
+    lists {
+      name status isCustomList
+      entries {
+        mediaId score
+        media {
+          title { romaji english native }
+          coverImage { large }
+          description(asHtml: false) episodes startDate { year }
+        }
+      }
+    }
+  }
+}`
+
+const maybeText = z.nullish(z.string())
+const maybeNumber = z.nullish(z.number())
+const resultSchema = z.object({
+  hasNextChunk: z.boolean(),
+  user: z.object({
+    id: z.number(),
+    name: z.string(),
+    avatar: z.nullish(z.object({ large: maybeText })),
+    mediaListOptions: z.nullish(z.object({ scoreFormat: maybeText })),
+  }),
+  lists: z.array(
+    z.object({
+      name: maybeText,
+      status: maybeText,
+      isCustomList: z.nullish(z.boolean()),
+      entries: z.array(
+        z.object({
+          mediaId: z.number(),
+          score: maybeNumber,
+          media: z.nullish(
+            z.object({
+              title: z.nullish(z.object({ romaji: maybeText, english: maybeText, native: maybeText })),
+              coverImage: z.nullish(z.object({ large: maybeText })),
+              description: maybeText,
+              episodes: maybeNumber,
+              startDate: z.nullish(z.object({ year: maybeNumber })),
+            }),
+          ),
+        }),
+      ),
+    }),
+  ),
+})
+const statuses: Record<string, string> = {
+  CURRENT: 'Watching',
+  COMPLETED: 'Completed',
+  PLANNING: 'Planning',
+  PAUSED: 'Paused',
+  DROPPED: 'Dropped',
+  REPEATING: 'Rewatching',
+}
+
+function description(value?: string | null) {
+  if (!value) return ''
+  const clean = value
+    .replace(/<br\s*\/?\s*>/gi, '\n')
+    .replace(/<[^>]*>/g, '')
+    .replace(/~![\s\S]*?!~/g, '[Spoiler]')
+    .replace(/\n{3,}/g, '\n\n')
+  // Decode entities only. Descriptions are always rendered as React text.
+  const field = document.createElement('textarea')
+  field.innerHTML = clean.replaceAll('<', '&lt;')
+  return field.value.trim()
+}
+
+export function formatScore(score?: number | null, format?: string | null): string {
+  if (!score) return ''
+  switch (format) {
+    case 'POINT_100':
+      return score + '/100'
+    case 'POINT_5':
+      return score + '/5'
+    case 'POINT_3':
+      return ['', 'Disliked', 'Neutral', 'Liked'][score] || ''
+    default:
+      return score + '/10'
+  }
+}
+
+let blockedUntil = 0
+async function fetchPage(profile: string | number, chunk: number, signal?: AbortSignal) {
+  if (blockedUntil > Date.now())
+    throw new Error(
+      `AniList is rate limiting requests. Try again in ${Math.ceil((blockedUntil - Date.now()) / 1000)}s.`,
+    )
+  const variables = typeof profile === 'number' ? { id: profile, chunk } : { name: profile, chunk }
+  let response: Response
+  try {
+    response = await fetch('https://graphql.anilist.co', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ query, variables }),
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(30000)]) : AbortSignal.timeout(30000),
+    })
+  } catch {
+    throw new Error('Could not reach AniList. Check your connection and try again.')
+  }
+  const data = await response.json().catch(() => null)
+  const status = data?.errors?.[0]?.status ?? response.status
+  if (status === 429) {
+    const wait = Math.max(1, Number(response.headers.get('Retry-After')) || 60)
+    blockedUntil = Date.now() + wait * 1000
+    throw new Error(`AniList is busy. Please try again in ${wait}s.`)
+  }
+  if (status === 404 || status === 401 || /private|not found/i.test(data?.errors?.[0]?.message ?? ''))
+    throw new Error('Profile not found or private. Check the username and list visibility.')
+  if (!response.ok || data?.errors?.length)
+    throw new Error('AniList could not return the collection right now. Please try again later.')
+  const page = resultSchema.safeParse(data?.data?.MediaListCollection)
+  if (!page.success) throw new Error('AniList returned an incomplete collection. Try refreshing later.')
+  return page.data
+}
+
+export async function importCollection(
+  profile: string | number,
+  signal?: AbortSignal,
+  progress?: (count: number) => void,
+): Promise<Collection> {
+  const anime: Record<number, Anime> = {}
+  const groups = new Map<string, List>()
+  let chunk = 1
+  let owner: number | undefined
+  while (true) {
+    const { user, lists, hasNextChunk } = await fetchPage(profile, chunk++, signal)
+    if (owner !== undefined && user.id !== owner)
+      throw new Error('Profile changed during import. Please try again.')
+    owner = user.id
+    for (const group of lists) {
+      const custom = !!group.isCustomList
+      const name = custom ? group.name : (statuses[group.status ?? ''] ?? group.name)
+      if (!name) continue
+      const key = custom ? 'custom:' + name : group.status || name
+      const list = groups.get(key) ?? { key, name, custom, ids: [] as number[] }
+      for (const { mediaId: id, media, score } of group.entries) {
+        list.ids.push(id)
+        if (anime[id]) continue
+        const title = media?.title
+        anime[id] = {
+          id,
+          title: title?.romaji || title?.english || title?.native || 'Anime #' + id,
+          english: title?.english || '',
+          cover: media?.coverImage?.large || '',
+          description: description(media?.description),
+          episodes: media?.episodes ?? null,
+          year: media?.startDate?.year ?? null,
+          score: formatScore(score, user.mediaListOptions?.scoreFormat),
+        }
+      }
+      groups.set(key, list)
+    }
+    const count = Object.keys(anime).length
+    if (!hasNextChunk) {
+      const rank = (list: List) => (list.custom ? 99 : Object.keys(statuses).indexOf(list.key))
+      const lists = [...groups.values()].sort((a, b) => rank(a) - rank(b))
+      for (const list of lists) list.ids = [...new Set(list.ids)]
+      return {
+        userId: user.id,
+        name: user.name,
+        avatar: user.avatar?.large || '',
+        fetchedAt: Date.now(),
+        lists,
+        anime,
+        count,
+        capped: count >= 11000,
+      }
+    }
+    if (!lists.length || chunk > 30)
+      throw new Error('AniList did not finish returning this collection. Please retry.')
+    profile = user.id
+    progress?.(count)
+  }
+}

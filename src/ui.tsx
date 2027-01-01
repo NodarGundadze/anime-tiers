@@ -1,0 +1,139 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { CircleHelp, CloudDownload, Grip, Hash, Layers, LockKeyhole, X } from 'lucide-react'
+import type { Anime, Collection } from './ranking/model'
+
+export function Brand() {
+  return (
+    <div className="brand flex items-center">
+      <img src={import.meta.env.BASE_URL + 'mark.svg'} alt="" />
+      Anime Tiers
+    </div>
+  )
+}
+
+export function Modal({
+  title,
+  close,
+  children,
+  className = '',
+}: {
+  title: string
+  close: () => void
+  children: ReactNode
+  className?: string
+}) {
+  const ref = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const dialog = ref.current!
+    dialog.showModal()
+    return () => dialog.close()
+  }, [])
+  return (
+    <dialog
+      className={className}
+      ref={ref}
+      aria-label={title}
+      onCancel={close}
+      onMouseDown={(e) => {
+        if (e.target === ref.current) close()
+      }}
+    >
+      <div className="modal-content">
+        <header className="flex items-center justify-between">
+          <h2>{title}</h2>
+          <button className="icon" aria-label="Close" onClick={close}>
+            <X />
+          </button>
+        </header>
+        {children}
+      </div>
+    </dialog>
+  )
+}
+
+export function Help({ compact = false }: { compact?: boolean }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <button
+        className={compact ? 'icon' : 'help'}
+        title="How it works"
+        aria-label="How it works"
+        onClick={() => setOpen(true)}
+      >
+        <CircleHelp />
+        {!compact && 'How it works'}
+      </button>
+      {open && (
+        <Modal title="How it works" close={() => setOpen(false)}>
+          <div className="instructions">
+            <CloudDownload />
+            <div>
+              <b>Import a public profile</b>
+              <p>
+                Choose your AniList lists. Overlapping lists share one card per anime. Separate seasons rank
+                independently.
+              </p>
+            </div>
+            <Grip />
+            <div>
+              <b>Rank your collection</b>
+              <p>
+                Drag a card into a tier, or open it and choose a tier. Skip undecided titles and find them in
+                Skipped.
+              </p>
+            </div>
+            <Hash />
+            <div>
+              <b>Set the exact order</b>
+              <p>
+                Drag a poster or edit its number and press Enter. Drop it back in the collection to unrank it.
+              </p>
+            </div>
+            <LockKeyhole />
+            <div>
+              <b>Saved on this device</b>
+              <p>
+                Rankings stay in this browser. Clearing site data removes them. Nothing is written to AniList.
+              </p>
+            </div>
+          </div>
+          <button className="primary w-full" onClick={() => setOpen(false)}>
+            Got it
+          </button>
+        </Modal>
+      )}
+    </>
+  )
+}
+
+export function Avatar({ profile }: { profile: Collection }) {
+  return (
+    <div className="avatar">
+      {profile.name[0]}
+      {profile.avatar && (
+        <img
+          src={profile.avatar}
+          alt=""
+          onError={(e) => {
+            e.currentTarget.hidden = true
+          }}
+        />
+      )}
+    </div>
+  )
+}
+
+export function Cover({ anime }: { anime: Anime }) {
+  const [broken, setBroken] = useState('')
+  if (!anime.cover || broken === anime.cover)
+    return (
+      <div className="missing">
+        <Layers />
+        <span>{anime.title}</span>
+      </div>
+    )
+  return (
+    <img loading="lazy" draggable={false} src={anime.cover} alt="" onError={() => setBroken(anime.cover)} />
+  )
+}

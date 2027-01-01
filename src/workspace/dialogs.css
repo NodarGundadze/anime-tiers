@@ -1,0 +1,116 @@
+.text-field {
+  width: 100%;
+  display: block;
+  margin-top: 8px;
+  background: var(--bg);
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+}
+.swatches {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.swatches button,
+.swatches input {
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  width: 34px;
+  height: 34px;
+  color: var(--bg);
+  cursor: pointer;
+}
+.swatches input {
+  background: linear-gradient(120deg, #9169ff, #f17cbf, #fbd987, #84dfac);
+  padding: 6px;
+}
+.swatches button[aria-pressed='true'] {
+  outline: 1px solid white;
+  outline-offset: 2px;
+}
+.edit-options {
+  padding-top: 16px;
+  margin-top: 22px;
+  border-top: 1px solid var(--line);
+}
+.destructive {
+  color: #ff9ca9;
+}
+.setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+}
+.setting input {
+  width: 36px;
+  border-radius: 16px;
+  background: #34394f;
+  cursor: pointer;
+  padding: 3px;
+  appearance: none;
+}
+.setting input:before {
+  content: '';
+  display: block;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: white;
+  transition: transform 0.2s;
+}
+.setting input:checked {
+  background: var(--accent);
+}
+.setting input:checked:before {
+  transform: translateX(14px);
+}
+.setting input:focus-visible {
+  outline: 2px solid var(--lavender);
+}
+.info-dialog {
+  width: 560px;
+}
+.detail-grid {
+  display: grid;
+  grid-template-columns: 120px 1fr;
+  gap: 20px;
+  align-items: center;
+}
+.detail-art {
+  border-radius: 10px;
+  overflow: hidden;
+  aspect-ratio: 2/3;
+}
+.detail-grid h3 {
+  font-size: 20px;
+  line-height: 1.24;
+}
+.detail-grid .metadata {
+  margin: 14px 0;
+}
+.detail-grid .link svg {
+  width: 14px;
+  height: 14px;
+}
+.synopsis {
+  margin: 20px 0;
+  max-height: 32vh;
+  overflow: auto;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  padding-right: 10px;
+}
+.choices button {
+  height: 38px;
+  padding-inline: 10px;
+  min-width: 40px;
+  font-weight: 700;
+  border-radius: 8px;
+}
+.choices button:is(.chosen, :hover) {
+  outline: 2px solid white;
+  outline-offset: 2px;
+}
