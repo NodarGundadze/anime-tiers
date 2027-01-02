@@ -18,7 +18,7 @@ export function order(
       })
     : [...ids]
   if (shuffled) return result.sort((a, b) => (shuffled.get(a) ?? Infinity) - (shuffled.get(b) ?? Infinity))
-  if (sort === 'original') return result
+  if (sort === 'original') return reverse ? result.reverse() : result
   const direction = reverse ? -1 : 1
   const byName = (a: number, b: number) =>
     alphabet.compare(titleOf(anime[a], language), titleOf(anime[b], language))

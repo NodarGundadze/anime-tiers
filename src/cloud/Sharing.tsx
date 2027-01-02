@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { ArrowLeft, Check, Copy, Link, Trash2, ExternalLink } from 'lucide-react'
 import { useApp } from '../store'
 import { Brand, Cover, Modal } from '../ui'
+import { Dropdown } from '../Dropdown'
 import { contrast } from '../ranking/contrast'
 import { mediaNames, type Anime } from '../ranking/model'
 import { lookup } from '../anilist/catalog'
@@ -228,17 +229,15 @@ export function SharedView({ hash }: { hash: string }) {
               <h1>{shared.name}</h1>
             </div>
             {!!lists.length && (
-              <label>
+              <div className="compare-select">
                 Compare with
-                <select value={index} onChange={(e) => select(+e.target.value)}>
-                  <option value={-1}>View only</option>
-                  {lists.map((b, i) => (
-                    <option key={b.id} value={i}>
-                      {b.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                <Dropdown
+                  label="Compare with"
+                  value={index}
+                  onChange={select}
+                  options={[[-1, 'View only'], ...lists.map((b, i) => [i, b.name] as const)]}
+                />
+              </div>
             )}
           </div>
           {local ? (

@@ -2,16 +2,8 @@ import { useState } from 'react'
 import { ArrowDown, ArrowUp, Check, Eraser, ListFilter, RotateCcw, Trash2 } from 'lucide-react'
 import { changeBoard, preferences, useApp } from '../store'
 import { Modal } from '../ui'
-import {
-  colors,
-  defaults,
-  reorder,
-  sortLabels,
-  type Preferences,
-  type Sort,
-  type Language,
-  type Tier,
-} from '../ranking/model'
+import { Dropdown } from '../Dropdown'
+import { colors, defaults, reorder, sortOptions, type Preferences, type Tier } from '../ranking/model'
 
 type Close = { close: () => void }
 export function Confirm({
@@ -194,29 +186,73 @@ function Size({
   max,
   value,
   set,
+  unit = 'px',
 }: {
   label: string
   min: number
   max: number
   value: number
   set: (value: number) => void
+  unit?: 'px' | '%'
 }) {
-  const start = min ? min - 1 : 0
-  const display = value || !min ? value + ' px' : 'Auto'
+  const [draft, edit] = useState<string>()
+  const automatic = unit === 'px' && min > 0
+  const start = automatic ? min - 1 : min
+  const auto = automatic && value === 0
+  const position = auto ? start : value
+  const progress = ((position - start) / (max - start)) * 100
+  const display = auto ? 'Auto' : value + (unit === '%' ? '%' : ' px')
+  function commit() {
+    edit(undefined)
+    if (!draft?.trim()) return
+    const n = Math.round(Number(draft))
+    if (!Number.isFinite(n)) return
+    const next = automatic && n === 0 ? 0 : Math.max(min, Math.min(max, n))
+    if (next !== value) set(next)
+  }
   return (
-    <label className="size">
+    <div className={unit === '%' ? 'size size-wide' : 'size'}>
       <span>{label}</span>
       <input
         type="range"
+        style={{ backgroundSize: progress + '% 6px, 100% 6px' }}
         aria-label={label}
         min={start}
         aria-valuetext={display}
         max={max}
-        value={value || start}
+        value={position}
         onChange={(e) => set(+e.target.value < min ? 0 : +e.target.value)}
       />
-      <b aria-hidden>{display}</b>
-    </label>
+      <label className="size-value">
+        <input
+          type="text"
+          inputMode="numeric"
+          aria-label={label + ' value in ' + (unit === '%' ? 'percent' : 'pixels')}
+          title={min + '–' + max + ' ' + unit + (automatic ? ' · 0 for Auto' : '')}
+          placeholder={auto ? 'Auto' : undefined}
+          value={draft ?? (auto ? '' : value)}
+          onFocus={(e) => e.currentTarget.select()}
+          onMouseDown={(e) => {
+            if (e.button !== 0 || document.activeElement === e.currentTarget) return
+            // Keep WebKit from moving the caret after the initial focus selection.
+            e.preventDefault()
+            e.currentTarget.focus()
+          }}
+          onChange={(e) => {
+            if (/^\d*$/.test(e.currentTarget.value)) edit(e.currentTarget.value)
+          }}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') e.currentTarget.blur()
+            if (e.key === 'Escape') {
+              e.preventDefault()
+              edit(undefined)
+            }
+          }}
+        />
+        {(!auto || draft) && <span aria-hidden>{unit}</span>}
+      </label>
+    </div>
   )
 }
 
@@ -238,6 +274,14 @@ export function Toggle({
   )
 }
 
+const sections = ['Layout', 'Appearance', 'Content'] as const
+type Section = (typeof sections)[number]
+const sectionKeys: Record<Section, (keyof Preferences)[]> = {
+  Layout: ['width', 'swapped', 'collapsed', 'compact', 'numbers', 'titles'],
+  Appearance: ['light', 'background', 'poster', 'height', 'label', 'gap'],
+  Content: ['language', 'sort', 'reverse', 'alternate', 'scores', 'year', 'episodes', 'synopsis'],
+}
+
 export function Settings({
   close,
   lists,
@@ -253,7 +297,7 @@ export function Settings({
   fullscreen: () => void
 }) {
   const prefs = useApp((s) => s.prefs)
-  const [section, select] = useState('Layout')
+  const [section, select] = useState<Section>('Layout')
   const toggle = (key: ToggleKey, label: string) => (
     <Toggle label={label} checked={prefs[key]} toggle={(on) => preferences({ [key]: on })} />
   )
@@ -263,7 +307,7 @@ export function Settings({
   return (
     <Modal title="Settings" close={close} className="settings-dialog">
       <div className="segments">
-        {['Layout', 'Appearance', 'Content'].map((name) => (
+        {sections.map((name) => (
           <button key={name} aria-pressed={section === name} onClick={() => select(name)}>
             {name}
           </button>
@@ -272,19 +316,15 @@ export function Settings({
       <div className="settings-content">
         {section === 'Layout' ? (
           <>
-            <label className="flex justify-between" htmlFor="width">
-              Collection width <b aria-hidden>{width}%</b>
-            </label>
-            <input
-              id="width"
-              className="w-full accent-violet-400"
-              type="range"
+            <Size
+              label="Collection width"
+              unit="%"
               min={minimum}
               max={55}
               value={width}
-              onChange={(e) => {
-                resize(+e.target.value)
-                preferences({ width: +e.target.value })
+              set={(width) => {
+                resize(width)
+                preferences({ width })
               }}
             />
             {toggle('swapped', 'Swap panels')}
@@ -325,36 +365,35 @@ export function Settings({
             {size('height', 'Minimum tier height', 80, 320)}
             {size('label', 'Label width', 52, 210)}
             {size('gap', 'Poster spacing', 0, 24)}
-            <p>
-              Move a size slider all the way left for automatic sizing. Edit a tier to override its height.
-            </p>
+            <p>For automatic sizing, enter 0 or drag all the way left. Poster spacing can be 0 px.</p>
           </>
         ) : (
           <>
-            <label>
+            <div className="setting">
               Preferred title
-              <select
+              <Dropdown
+                label="Preferred title"
                 value={prefs.language}
-                onChange={(e) => preferences({ language: e.target.value as Language })}
-              >
-                <option value="romaji">Romaji</option>
-                <option value="english">English</option>
-                <option value="native">Native</option>
-              </select>
-            </label>
-            <label>
+                options={
+                  [
+                    ['romaji', 'Romaji'],
+                    ['english', 'English'],
+                    ['native', 'Native'],
+                  ] as const
+                }
+                onChange={(language) => preferences({ language })}
+              />
+            </div>
+            <div className="setting">
               Default order
-              <select
+              <Dropdown
+                label="Default order"
                 value={prefs.sort}
-                onChange={(e) => preferences({ sort: e.target.value as Sort, reverse: false })}
-              >
-                {Object.entries(sortLabels).map(([key, label]) => (
-                  <option key={key} value={key}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </label>
+                options={sortOptions}
+                onChange={(sort) => preferences({ sort })}
+              />
+            </div>
+            {toggle('reverse', 'Reverse order')}
             {toggle('alternate', 'Alternate titles')}
             {toggle('scores', 'Show personal scores')}
             {toggle('year', 'Release year')}
@@ -370,9 +409,10 @@ export function Settings({
       <div className="actions">
         <button
           className="secondary"
+          title={'Restore ' + section + ' defaults only'}
           onClick={() => {
-            resize(defaults.width)
-            preferences(defaults)
+            if (section === 'Layout') resize(defaults.width)
+            preferences(Object.fromEntries(sectionKeys[section].map((key) => [key, defaults[key]])))
           }}
         >
           <RotateCcw />

@@ -5,6 +5,7 @@ import { mediaNames, type Kind, newBoard } from '../ranking/model'
 import { activate, changeBoard, notify, useApp } from '../store'
 import { restoreBackup, uniqueName } from '../storage/backup'
 import { Modal } from '../ui'
+import { Dropdown } from '../Dropdown'
 import { Confirm } from './Dialogs'
 
 export function ImportBackup({ close }: { close: () => void }) {
@@ -156,17 +157,16 @@ export function Library({ close }: { close: () => void }) {
                   </button>
                 ))}
               </div>
-              <label className="flex items-center justify-between">
+              <div className="flex items-center justify-between">
                 Tier template
-                <select className="max-w-52" value={template} onChange={(e) => setTemplate(e.target.value)}>
-                  <option value="">Default tiers</option>
-                  {all.map((b) => (
-                    <option value={b.id} key={b.id}>
-                      {b.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                <Dropdown
+                  label="Tier template"
+                  className="max-w-52"
+                  value={template}
+                  onChange={setTemplate}
+                  options={[['', 'Default tiers'], ...all.map((b) => [b.id, b.name] as const)]}
+                />
+              </div>
               <p>
                 {kind === 'character'
                   ? 'Add cast members, favorites or individual characters after creating the list.'

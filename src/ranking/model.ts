@@ -46,14 +46,14 @@ export type Board = {
   skipped: number[]
   revision: number
 }
-export const sortLabels = {
-  original: 'List order',
-  title: 'Title',
-  rating: 'Personal score',
-  popularity: 'Popularity',
-  date: 'Release date',
-}
-export type Sort = keyof typeof sortLabels
+export const sortOptions = [
+  ['original', 'List order'],
+  ['title', 'Title'],
+  ['rating', 'Personal score'],
+  ['popularity', 'Popularity'],
+  ['date', 'Release date'],
+] as const
+export type Sort = (typeof sortOptions)[number][0]
 export type Language = 'romaji' | 'english' | 'native'
 export const defaults = {
   width: 33,

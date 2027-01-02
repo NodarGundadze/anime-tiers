@@ -4,6 +4,7 @@ import { layout, renderPage, type Options } from '../export/png'
 import { backup, download } from '../storage/backup'
 import { useApp } from '../store'
 import { Modal } from '../ui'
+import { Dropdown } from '../Dropdown'
 import { Toggle } from './Dialogs'
 import { ImportBackup } from './Library'
 
@@ -97,16 +98,15 @@ export function ExportDialog({ close }: { close: () => void }) {
         ) : (
           <>
             <div className="settings-content">
-              <label>
+              <div className="setting">
                 Image width
-                <select value={options.width} onChange={(e) => update({ width: +e.target.value })}>
-                  {[1920, 2560, 3840].map((w) => (
-                    <option key={w} value={w}>
-                      {w} px
-                    </option>
-                  ))}
-                </select>
-              </label>
+                <Dropdown
+                  label="Image width"
+                  value={options.width}
+                  options={[1920, 2560, 3840].map((w) => [w, w + ' px'] as const)}
+                  onChange={(width) => update({ width })}
+                />
+              </div>
               <Toggle label="List name" checked={options.heading} toggle={(heading) => update({ heading })} />
               <Toggle
                 label="AniList username"
@@ -124,16 +124,15 @@ export function ExportDialog({ close }: { close: () => void }) {
                 toggle={(empty) => update({ empty })}
               />
               {pages.length > 1 && (
-                <label>
+                <div className="setting">
                   Download in parts
-                  <select value={index} onChange={(e) => select(+e.target.value)}>
-                    {pages.map((_, i) => (
-                      <option key={i} value={i}>
-                        Part {i + 1} of {pages.length}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                  <Dropdown
+                    label="Download in parts"
+                    value={index}
+                    onChange={select}
+                    options={pages.map((_, i) => [i, `Part ${i + 1} of ${pages.length}`] as const)}
+                  />
+                </div>
               )}
               <p>
                 {page

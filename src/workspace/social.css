@@ -34,7 +34,7 @@
 .cast {
   width: 540px;
 }
-.cast select {
+.cast .dropdown {
   width: 100%;
   max-width: 100%;
 }
@@ -124,11 +124,13 @@
   gap: 24px;
   margin-bottom: 22px;
 }
-.shared-title label {
+.compare-select {
+  display: flex;
+  align-items: center;
   white-space: nowrap;
   color: var(--soft);
 }
-.shared-title select {
+.compare-select .dropdown {
   margin-left: 10px;
   max-width: 24vw;
 }

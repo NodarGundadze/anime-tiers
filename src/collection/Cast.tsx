@@ -3,6 +3,7 @@ import { Check, Search } from 'lucide-react'
 import { useApp, addSource } from '../store'
 import { characters, searchManga } from '../anilist/catalog'
 import { Cover, Modal } from '../ui'
+import { Dropdown } from '../Dropdown'
 import type { Anime } from '../ranking/model'
 
 const modes = { cast: 'From anime', favorites: 'Favorites', search: 'Search' }
@@ -126,20 +127,15 @@ export function Cast({ close }: { close: () => void }) {
         )}
         {mode === 'cast' && (
           <>
-            <select
-              aria-label="Anime title"
-              value={id ?? ''}
-              onChange={(e) => {
+            <Dropdown
+              label="Anime title"
+              value={id}
+              options={options.map((a) => [a.id, a.title] as const)}
+              onChange={(id) => {
                 reset()
-                setTitle(+e.target.value)
+                setTitle(id)
               }}
-            >
-              {options.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.title}
-                </option>
-              ))}
-            </select>
+            />
             <label className="flex items-center gap-3">
               <input
                 type="checkbox"

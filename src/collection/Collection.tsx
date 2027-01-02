@@ -27,7 +27,8 @@ import {
 import { useHandle } from '../ranking/drag'
 import { Trailer } from './Trailer'
 import { order, shuffle } from './order'
-import { titleOf, sortLabels, type Sort, place, type Anime, type queueFor } from '../ranking/model'
+import { titleOf, sortOptions, place, type Anime, type queueFor } from '../ranking/model'
+import { Dropdown } from '../Dropdown'
 import { preferences, changeBoard, useApp } from '../store'
 import { Cover, Modal } from '../ui'
 
@@ -302,7 +303,7 @@ export function CollectionPanel({
   const prefs = useMemo(
     () =>
       character && ['date', 'rating'].includes(settings.sort)
-        ? { ...settings, sort: 'original' as const, reverse: false }
+        ? { ...settings, sort: 'original' as const }
         : settings,
     [settings, character],
   )
@@ -315,11 +316,8 @@ export function CollectionPanel({
     () => order(source, profile.anime, prefs, search, shuffled),
     [source, profile, prefs, search, shuffled],
   )
-  const ascending = (prefs.sort === 'title') !== prefs.reverse
-  const resetSort = (sort: Sort) => {
-    randomize(undefined)
-    preferences({ sort, reverse: false })
-  }
+  const ascending = (prefs.sort === 'title' || prefs.sort === 'original') !== prefs.reverse
+  const reverse = { checked: prefs.reverse, toggle: () => preferences({ reverse: !prefs.reverse }) }
   useEffect(() => {
     randomize(undefined)
   }, [prefs.sort, prefs.reverse])
@@ -387,31 +385,30 @@ export function CollectionPanel({
               onChange={(e) => find(e.target.value)}
             />
           </label>
-          <select
-            aria-label={'Sort ' + noun}
-            title={'Sort ' + noun}
-            value={shuffled ? 'shuffle' : prefs.sort}
-            onChange={(e) => resetSort(e.target.value as Sort)}
-          >
-            {shuffled && (
-              <option value="shuffle" disabled>
-                Shuffled
-              </option>
-            )}
-            {Object.entries(sortLabels)
-              .filter(([k]) => !character || !['date', 'rating'].includes(k))
-              .map(([key, name]) => (
-                <option key={key} value={key}>
-                  {name}
-                </option>
-              ))}
-          </select>
-          {prefs.sort !== 'original' && !shuffled && (
+          <Dropdown
+            label={'Sort ' + noun}
+            value={shuffled ? undefined : prefs.sort}
+            placeholder="Shuffled"
+            options={sortOptions.filter(([k]) => !character || !['date', 'rating'].includes(k))}
+            onChange={(sort) => {
+              randomize(undefined)
+              preferences({ sort })
+            }}
+            reverse={shuffled ? undefined : reverse}
+          />
+          {!shuffled && (
             <button
-              className="icon"
-              title={ascending ? 'Sort descending' : 'Sort ascending'}
+              className="icon sort-direction"
+              title={
+                prefs.sort === 'original'
+                  ? 'Reverse list order'
+                  : ascending
+                    ? 'Sort descending'
+                    : 'Sort ascending'
+              }
               aria-label="Reverse sort"
-              onClick={() => preferences({ reverse: !prefs.reverse })}
+              aria-pressed={prefs.reverse}
+              onClick={reverse.toggle}
             >
               {ascending ? <ArrowUpNarrowWide /> : <ArrowDownWideNarrow />}
             </button>
