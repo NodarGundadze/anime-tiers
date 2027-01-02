@@ -10,6 +10,7 @@ import { ImportBackup } from './Library'
 
 export function ExportDialog({ close }: { close: () => void }) {
   const profile = useApp((s) => s.active!)
+  const source = useApp((s) => s.collection?.source)
   const prefs = useApp((s) => s.prefs)
   const board = useApp((s) => s.board!)
   const [options, set] = useState<Options>({
@@ -74,8 +75,8 @@ export function ExportDialog({ close }: { close: () => void }) {
         {json ? (
           <>
             <p>
-              Save “{board.name}” with its tiers, positions, skipped anime and included lists. Import it on
-              the same AniList profile to create a new list.
+              Save “{board.name}” with its tiers, positions, skipped items and included lists. Import it in
+              the same collection to create a new list.
             </p>
             <div className="mt-5">
               <ImportBackup close={close} />
@@ -85,7 +86,7 @@ export function ExportDialog({ close }: { close: () => void }) {
                 className="primary"
                 onClick={() =>
                   download(
-                    new Blob([backup(board, profile)], { type: 'application/json' }),
+                    new Blob([backup(board, { ...profile, source })], { type: 'application/json' }),
                     board.name + '.json',
                   )
                 }
@@ -109,7 +110,7 @@ export function ExportDialog({ close }: { close: () => void }) {
               </div>
               <Toggle label="List name" checked={options.heading} toggle={(heading) => update({ heading })} />
               <Toggle
-                label="AniList username"
+                label={source ? 'Collection name' : 'AniList username'}
                 checked={options.username}
                 toggle={(username) => update({ username })}
               />

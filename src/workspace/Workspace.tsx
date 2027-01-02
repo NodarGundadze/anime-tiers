@@ -21,14 +21,25 @@ import {
   RotateCcw,
   Settings as Gear,
 } from 'lucide-react'
-import { restoreItems, travel, changeBoard, notify, preferences, refreshBoard, useApp } from '../store'
+import {
+  restoreItems,
+  travel,
+  changeBoard,
+  notify,
+  preferences,
+  refreshBoard,
+  saveMatches,
+  useApp,
+} from '../store'
 import { importCollection } from '../anilist/client'
-import { ListPicker, SwitchProfile } from '../anilist/Import'
+import { ListPicker, Collections } from '../anilist/Import'
+import { MatchRemaining } from '../anilist/Sources'
+import { loadChart } from '../anilist/charts'
 import { AnimeInfo, CollectionPanel } from '../collection/Collection'
 import { RankingDrag } from '../ranking/drag'
 import { queueFor } from '../ranking/model'
 import { Tiers } from '../ranking/Tiers'
-import { Avatar, Brand, Help } from '../ui'
+import { Avatar, Brand, Help, Modal } from '../ui'
 import { Confirm, Settings, TierDialog } from './Dialogs'
 
 function SaveStatus() {
@@ -108,6 +119,7 @@ function useWidth(swapped: boolean) {
 
 export function Workspace() {
   const profile = useApp((s) => s.active!)
+  const root = useApp((s) => s.collection!)
   const board = useApp((s) => s.board!)
   const prefs = useApp((s) => s.prefs)
   const undo = useApp((s) => s.past.length > 0)
@@ -139,11 +151,24 @@ export function Workspace() {
     }
   }, [])
   const [modal, setModal] = useState<
-    'lists' | 'settings' | 'profile' | 'reset' | 'add' | 'library' | 'export' | 'share' | 'stats' | 'cast'
+    | 'lists'
+    | 'settings'
+    | 'profile'
+    | 'reset'
+    | 'add'
+    | 'library'
+    | 'export'
+    | 'share'
+    | 'stats'
+    | 'cast'
+    | 'matches'
   >()
   const [info, open] = useState<number>()
   const [editing, edit] = useState<string>()
   const [busy, setBusy] = useState(false)
+  const [task, setTask] = useState<AbortController>()
+  const [message, progress] = useState('')
+  useEffect(() => () => task?.abort(), [task])
   const canSwitch = useApp((s) => s.saving === 'saved')
   const queue = useMemo(() => queueFor(profile.lists, board), [profile, board])
   const percent = queue.total ? (queue.ranked / queue.total) * 100 : 0
@@ -155,6 +180,7 @@ export function Workspace() {
   const lists = () => setModal('lists')
   // Only hydrate the current board. Defer larger libraries to explicit refreshes.
   useEffect(() => {
+    if (profile.source) return
     if (board.kind !== 'character' && board.kind !== 'manga') return
     const controller = new AbortController()
     const missing = [
@@ -178,8 +204,19 @@ export function Workspace() {
     return () => controller.abort()
   }, [board.id])
   async function refresh() {
+    if (profile.source?.type === 'mal') return setModal('matches')
     setBusy(true)
+    const controller = new AbortController()
     try {
+      if (profile.source?.type === 'top') {
+        setTask(controller)
+        const next = await loadChart(profile.source, controller.signal, progress)
+        if (!controller.signal.aborted) {
+          refreshBoard({ ...next, userId: profile.userId, name: profile.name })
+          notify('Chart updated · ' + next.count + ' items. Existing ranks were kept.')
+        }
+        return
+      }
       if (board.kind === 'character') {
         const ids = Object.values(profile.anime)
           .filter((a) => a.unavailable)
@@ -202,8 +239,10 @@ export function Workspace() {
       }
       notify(`Collection refreshed · ${next.count} ${board.kind === 'manga' ? 'manga' : 'anime'}`)
     } catch (e) {
-      notify(e instanceof Error ? e.message : 'Unable to refresh. Your saved collection is unchanged.')
+      if (!controller.signal.aborted)
+        notify(e instanceof Error ? e.message : 'Unable to refresh. Your saved collection is unchanged.')
     } finally {
+      setTask(undefined)
       setBusy(false)
     }
   }
@@ -249,7 +288,7 @@ export function Workspace() {
         </div>
         <div className="ml-auto flex items-center gap-2">
           <SaveStatus />
-          <CloudButton />
+          {!root.source && <CloudButton />}
           <button
             className="icon"
             title="Share tier list"
@@ -273,12 +312,16 @@ export function Workspace() {
           </button>
           <button
             className="account"
-            title="Switch AniList profile"
+            title="Collections"
+            aria-label={'Collections · ' + root.name}
             disabled={busy || !canSwitch}
             onClick={() => setModal('profile')}
           >
             <Avatar profile={profile} />
-            {profile.name}
+            <span className="truncate">
+              <small>Collections</small>
+              {root.name}
+            </span>
             <ChevronDown />
           </button>
         </div>
@@ -370,7 +413,18 @@ export function Workspace() {
       {modal === 'library' && <Library close={close} />}
       {modal === 'export' && <ExportDialog close={close} />}
       {modal === 'settings' && <Settings {...{ width, minimum, resize, close, lists, fullscreen }} />}
-      {modal === 'profile' && <SwitchProfile close={close} />}
+      {modal === 'profile' && <Collections close={close} />}
+      {modal === 'matches' && <MatchRemaining profile={root} save={saveMatches} close={close} />}
+      {task && (
+        <Modal title="Refresh chart" close={() => task.abort()}>
+          <p role="status">{message}</p>
+          <div className="actions">
+            <button className="secondary" onClick={() => task.abort()}>
+              Cancel
+            </button>
+          </div>
+        </Modal>
+      )}
       {modal === 'lists' && (
         <ListPicker
           profile={profile}

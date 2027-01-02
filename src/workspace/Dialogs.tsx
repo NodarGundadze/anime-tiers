@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { ArrowDown, ArrowUp, Check, Eraser, ListFilter, RotateCcw, Trash2 } from 'lucide-react'
 import { changeBoard, preferences, useApp } from '../store'
-import { Modal } from '../ui'
+import { Modal, selectOnFocus } from '../ui'
 import { Dropdown } from '../Dropdown'
-import { colors, defaults, reorder, sortOptions, type Preferences, type Tier } from '../ranking/model'
+import { colors, defaults, reorder, orderOptions, type Preferences, type Tier } from '../ranking/model'
 
 type Close = { close: () => void }
 export function Confirm({
@@ -231,13 +231,7 @@ function Size({
           title={min + '–' + max + ' ' + unit + (automatic ? ' · 0 for Auto' : '')}
           placeholder={auto ? 'Auto' : undefined}
           value={draft ?? (auto ? '' : value)}
-          onFocus={(e) => e.currentTarget.select()}
-          onMouseDown={(e) => {
-            if (e.button !== 0 || document.activeElement === e.currentTarget) return
-            // Keep WebKit from moving the caret after the initial focus selection.
-            e.preventDefault()
-            e.currentTarget.focus()
-          }}
+          {...selectOnFocus}
           onChange={(e) => {
             if (/^\d*$/.test(e.currentTarget.value)) edit(e.currentTarget.value)
           }}
@@ -297,6 +291,8 @@ export function Settings({
   fullscreen: () => void
 }) {
   const prefs = useApp((s) => s.prefs)
+  const active = useApp((s) => s.active!)
+  const orders = orderOptions(active)
   const [section, select] = useState<Section>('Layout')
   const toggle = (key: ToggleKey, label: string) => (
     <Toggle label={label} checked={prefs[key]} toggle={(on) => preferences({ [key]: on })} />
@@ -388,14 +384,18 @@ export function Settings({
               Default order
               <Dropdown
                 label="Default order"
-                value={prefs.sort}
-                options={sortOptions}
+                value={orders.some(([key]) => key === prefs.sort) ? prefs.sort : 'original'}
+                options={orders}
                 onChange={(sort) => preferences({ sort })}
               />
             </div>
             {toggle('reverse', 'Reverse order')}
             {toggle('alternate', 'Alternate titles')}
-            {toggle('scores', 'Show personal scores')}
+            {active.kind !== 'character' &&
+              toggle(
+                'scores',
+                active.source?.type === 'top' ? 'Show average scores' : 'Show personal scores',
+              )}
             {toggle('year', 'Release year')}
             {toggle('episodes', 'Episode count')}
             {toggle('synopsis', 'Synopsis on detailed cards')}

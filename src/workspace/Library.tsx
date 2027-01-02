@@ -57,7 +57,12 @@ export function Library({ close }: { close: () => void }) {
   const others = useApp((s) => s.others)
   const [mode, edit] = useState<'New tier list' | 'Rename' | 'Duplicate' | 'Delete'>()
   const profile = useApp((s) => s.collection!)
-  const [kind, setKind] = useState<Kind>('anime')
+  const [kind, setKind] = useState<Kind>(profile.source ? profile.kind! : 'anime')
+  const kinds = profile.source
+    ? profile.kind === 'anime'
+      ? (['anime', 'character'] as const)
+      : [profile.kind!]
+    : (Object.keys(mediaNames) as Kind[])
   const [template, setTemplate] = useState('')
   const [busy, wait] = useState(false)
   const [problem, fail] = useState('')
@@ -78,15 +83,15 @@ export function Library({ close }: { close: () => void }) {
     fail('')
     try {
       let root = profile
-      if (kind === 'manga' && !profile.manga?.fetchedAt) {
+      if (kind === 'manga' && !profile.source && !profile.manga?.fetchedAt) {
         const manga = await importCollection(profile.userId, undefined, undefined, true)
         if (manga.userId !== profile.userId) throw Error('Unexpected profile. Try again.')
         root = { ...profile, manga: { ...manga, anime: { ...profile.manga?.anime, ...manga.anime } } }
       }
       if (useApp.getState().board !== board || !mounted.current) return
-      const base = kind === 'manga' ? root.manga : root
+      const base = kind === 'manga' && !root.source ? root.manga : root
       const included =
-        kind === 'character'
+        kind === 'character' && root.kind !== 'character'
           ? []
           : kind === (board.kind ?? 'anime')
             ? board.included
@@ -143,7 +148,7 @@ export function Library({ close }: { close: () => void }) {
           {mode === 'New tier list' && (
             <fieldset disabled={busy} className="cloud-stack mt-5">
               <div className="segments">
-                {(Object.keys(mediaNames) as Kind[]).map((k) => (
+                {kinds.map((k) => (
                   <button
                     key={k}
                     type="button"
@@ -168,11 +173,15 @@ export function Library({ close }: { close: () => void }) {
                 />
               </div>
               <p>
-                {kind === 'character'
-                  ? 'Add cast members, favorites or individual characters after creating the list.'
-                  : kind === 'manga'
-                    ? 'Use your public AniList manga collection or add titles by searching.'
-                    : 'Start with empty tiers and your anime collection.'}
+                {profile.source && kind === profile.kind
+                  ? 'Start with empty tiers and this saved collection.'
+                  : profile.source
+                    ? 'Add cast members from this collection or search by name.'
+                    : kind === 'character'
+                      ? 'Add cast members, favorites or individual characters after creating the list.'
+                      : kind === 'manga'
+                        ? 'Use your public AniList manga collection or add titles by searching.'
+                        : 'Start with empty tiers and your anime collection.'}
               </p>
               {problem && (
                 <p className="error" role="alert">

@@ -1,7 +1,17 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type InputHTMLAttributes, type ReactNode } from 'react'
 import { CircleHelp, CloudDownload, Grip, Hash, Layers, LockKeyhole, X } from 'lucide-react'
 import { useApp } from './store'
 import { titleOf, type Anime, type Collection } from './ranking/model'
+
+export const selectOnFocus: InputHTMLAttributes<HTMLInputElement> = {
+  onFocus: (e) => e.currentTarget.select(),
+  onMouseDown: (e) => {
+    if (e.button !== 0 || document.activeElement === e.currentTarget) return
+    // Keep WebKit from moving the caret after the initial focus selection.
+    e.preventDefault()
+    e.currentTarget.focus()
+  },
+}
 
 export function Brand() {
   return (
@@ -70,10 +80,10 @@ export function Help({ compact = false }: { compact?: boolean }) {
           <div className="instructions">
             <CloudDownload />
             <div>
-              <b>Import a public profile</b>
+              <b>Start a collection</b>
               <p>
-                Choose your AniList lists. Overlapping lists share one card per anime. Separate seasons rank
-                independently.
+                Use a public AniList profile, a Top List or a MyAnimeList export. Open Collections in the top
+                right to switch or import more.
               </p>
             </div>
             <Grip />
@@ -95,16 +105,16 @@ export function Help({ compact = false }: { compact?: boolean }) {
             <div>
               <b>Manage tier lists</b>
               <p>
-                Click the list name to create anime, manga or character lists, reuse tier layouts or restore a
-                list. Export saves an image or a JSON backup.
+                Click the list name to create or restore a list. On a character list, use Select multiple and
+                Load all to combine casts. Shared characters get one ranking.
               </p>
             </div>
             <LockKeyhole />
             <div>
               <b>Saved on this device</b>
               <p>
-                Rankings save locally by default. Export backups before clearing site data. Cloud sync and
-                sharing are optional. Nothing is written to AniList.
+                Top Lists and file imports stay in this browser. Cloud sync is optional for AniList profiles.
+                Export backups before clearing site data.
               </p>
             </div>
           </div>

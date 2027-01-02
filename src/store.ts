@@ -7,9 +7,12 @@ import {
   newBoard,
   type Board,
   type Collection,
+  type List,
+  type Anime,
   type Preferences,
 } from './ranking/model'
 import { db, library, persist, restore, StaleBoard } from './storage/db'
+import { uniqueName } from './storage/backup'
 
 type State = {
   ready: boolean
@@ -113,12 +116,57 @@ export function preferences(partial: Partial<Preferences>) {
   const { board, prefs } = current()
   if (board) commit(board, { ...prefs, ...partial })
 }
+
+function showSaved(collection: Collection, board: Board, prefs: Preferences, others: Board[]) {
+  revision = board.revision
+  lastSavedId = board.userId
+  dirty = undefined
+  set({
+    ...resetHistory,
+    collection,
+    active: catalog(collection, board),
+    board,
+    prefs,
+    others,
+    saving: 'saved',
+  })
+}
+
+export async function resumeCollection(userId: number) {
+  await pending
+  const data = await db.transaction('rw', db.profiles, db.boards, db.settings, async () => {
+    const [collection, saved] = await Promise.all([db.profiles.get(userId), library(userId)])
+    if (!collection || !saved) throw Error('This collection could not be opened.')
+    const prefs = saved.prefs ?? current().prefs
+    await db.settings.put({ active: userId, prefs }, 'workspace')
+    return { collection, board: saved.board, prefs, others: saved.others }
+  })
+  showSaved(data.collection, data.board, data.prefs, data.others)
+}
+
+export async function openLocal(collection: Collection, included: string[]) {
+  if (!collection.source || !collection.kind || !collection.count) throw Error('No items to rank.')
+  await pending
+  // AniList account IDs are positive. Keep local keys in a separate range.
+  const userId = -1 - crypto.getRandomValues(new Uint32Array(1))[0]
+  const names = await db.profiles.orderBy('name').uniqueKeys()
+  const name = uniqueName(
+    collection.name.slice(0, 60),
+    names.map((name) => ({ name: String(name) })),
+  )
+  const board = { ...newBoard(userId, included), kind: collection.kind, name, revision: 1 }
+  const prefs: Preferences = { ...current().prefs, sort: 'original', reverse: false, collapsed: false }
+  const root = { ...collection, name, userId }
+  // Changing collections must be durable before the new workspace becomes interactive.
+  await persist(board, prefs, root, [])
+  showSaved(root, board, prefs, [])
+}
 export async function openBoard(collection: Collection, included: string[]) {
   await pending
   const { board, prefs, others } = current()
   const saved =
     board?.userId === collection.userId
-      ? { board, others }
+      ? { board, others, prefs }
       : await library(collection.userId).catch(() => undefined)
   const before = saved && (await db.profiles.get(collection.userId).catch(() => undefined))
   set(resetHistory)
@@ -129,7 +177,7 @@ export async function openBoard(collection: Collection, included: string[]) {
           included: saved.board.kind && saved.board.kind !== 'anime' ? saved.board.included : included,
         }
       : newBoard(collection.userId, included),
-    prefs,
+    saved?.prefs ?? prefs,
     before && saved ? mergeRefresh(before, collection, saved.board, saved.others) : collection,
     saved?.others ?? [],
   )
@@ -139,7 +187,7 @@ export function refreshBoard(fresh: Collection) {
   const { board, prefs, collection } = current()
   if (!board || !collection || board.userId !== fresh.userId) return
   const merged =
-    fresh.kind === 'manga'
+    fresh.kind === 'manga' && !collection.source
       ? {
           ...collection,
           manga: mergeRefresh(
@@ -167,7 +215,13 @@ export function installLibrary(data: ReturnType<typeof unpack>) {
   )
 }
 
-export function addSource(source: import('./ranking/model').List, items: import('./ranking/model').Anime[]) {
+export function saveMatches(collection: Collection, key: string) {
+  const { board, prefs } = current()
+  if (!board || collection.userId !== board.userId || collection.source?.type !== 'mal') return
+  commit({ ...board, included: [...new Set([...board.included, key])] }, prefs, collection)
+}
+
+export function addSources(incoming: List[], items: Anime[]) {
   const { collection, board, past, saving } = current()
   if (
     !collection ||
@@ -178,12 +232,14 @@ export function addSource(source: import('./ranking/model').List, items: import(
     return
   const root = withItems(collection, items)
   const sources = [...(board.sources ?? [])]
-  const index = sources.findIndex((s) => s.key === source.key)
-  if (index < 0) sources.push(source)
-  else sources[index] = { ...source, ids: [...new Set([...sources[index].ids, ...source.ids])] }
+  for (const source of incoming) {
+    const index = sources.findIndex((s) => s.key === source.key)
+    if (index < 0) sources.push(source)
+    else sources[index] = { ...source, ids: [...new Set([...sources[index].ids, ...source.ids])] }
+  }
   set({ past: [...past.slice(-99), board], future: [] })
   commit(
-    { ...board, sources, included: [...new Set([...board.included, source.key])] },
+    { ...board, sources, included: [...new Set([...board.included, ...incoming.map((s) => s.key)])] },
     current().prefs,
     root,
   )

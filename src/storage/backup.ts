@@ -8,7 +8,8 @@ const label = (max: number) => z.string().check(z.trim(), z.minLength(1), z.maxL
 const schema = z.object({
   format: z.literal('anime-tiers'),
   version: z.literal(1),
-  userId: id,
+  userId: z.union([id, z.int().check(z.negative())]),
+  source: z.optional(z.enum(['top', 'mal'])),
   kind: z.optional(kind),
   sources: z.optional(sources),
   name: label(60),
@@ -32,6 +33,7 @@ export function backup(board: Board, profile: Collection) {
   return JSON.stringify(
     {
       kind: board.kind,
+      source: profile.source?.type,
       sources: board.sources,
       format: 'anime-tiers',
       version: 1,
@@ -57,8 +59,17 @@ export function restoreBackup(text: string, profile: Collection) {
   const result = schema.safeParse(raw)
   if (!result.success) throw new Error('This file is not a supported Anime Tiers backup.')
   const { userId, name, included, skipped, tiers, titles } = result.data
-  if (profile.userId !== userId)
-    throw new Error('Switch to the AniList profile that created this file, then import it again.')
+  // A fresh import on another device has a new local ID. Never cross AniList accounts.
+  const compatibleLocal =
+    userId < 0 && profile.userId < 0 && profile.source && profile.source.type === result.data.source
+  if (profile.userId !== userId && !compatibleLocal)
+    throw new Error('Switch to the collection that created this file, then import it again.')
+  if (
+    profile.source &&
+    result.data.kind !== profile.kind &&
+    !(profile.kind === 'anime' && result.data.kind === 'character')
+  )
+    throw new Error('This backup is for a different collection type.')
   const ids = tiers.flatMap((t) => t.ids)
   if (new Set([...ids, ...skipped]).size !== ids.length + skipped.length)
     throw new Error('A title appears more than once in this backup.')
@@ -68,7 +79,7 @@ export function restoreBackup(text: string, profile: Collection) {
     sources: result.data.kind && result.data.kind !== 'anime' ? result.data.sources : undefined,
     id: crypto.randomUUID(),
     name,
-    userId,
+    userId: profile.userId,
     revision: 0,
     included,
     skipped,
@@ -77,7 +88,7 @@ export function restoreBackup(text: string, profile: Collection) {
   return { board, collection: ensureItems(profile, [board], fallback) }
 }
 
-export function uniqueName(name: string, lists: Board[]) {
+export function uniqueName(name: string, lists: Pick<Board, 'name'>[]) {
   const names = new Set(lists.map((b) => b.name.toLowerCase()))
   let candidate = name
   for (let i = 2; names.has(candidate.toLowerCase()); i++) {

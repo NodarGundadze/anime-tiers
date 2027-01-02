@@ -14,7 +14,7 @@ const address = (hash: string) => location.origin + location.pathname + '#' + ha
 export function ShareDialog({ close }: { close: () => void }) {
   const board = useApp((s) => s.board!)
   const session = useCloud((s) => s.session)
-  const available = useCloud((s) => s.available)
+  const available = useCloud((s) => s.available) && board.userId > 0
   const auth = session?.id === board.userId
   const [url, setUrl] = useState('')
   const [copied, setCopied] = useState(false)

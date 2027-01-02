@@ -1,5 +1,58 @@
 import { expect, test, type Page } from '@playwright/test'
 
+test('standalone imports stay local even when a profile has sync enabled', async ({ page }) => {
+  const cloudOps: string[] = []
+  await page.addInitScript(() =>
+    sessionStorage.setItem(
+      'tiers-session-v1',
+      JSON.stringify({
+        id: 7,
+        name: 'tester',
+        ticket: 'test-session',
+        revision: 1,
+      }),
+    ),
+  )
+  await page.route('https://tierstest.supabase.co/**', (route) => {
+    cloudOps.push(route.request().postDataJSON().op)
+    return route.abort()
+  })
+  await page.route('https://graphql.anilist.co/**', (route) =>
+    route.fulfill({
+      json: {
+        data: {
+          Page: {
+            media: [{ id: 7, idMal: 8, title: { romaji: 'Local title' } }],
+            pageInfo: { hasNextPage: false },
+          },
+        },
+      },
+    }),
+  )
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Import File' }).click()
+  await page.getByLabel('MyAnimeList file').setInputFiles({
+    name: 'sample.xml',
+    mimeType: 'application/xml',
+    buffer: Buffer.from(
+      '<myanimelist><anime><series_animedb_id>8</series_animedb_id><my_score>9</my_score></anime></myanimelist>',
+    ),
+  })
+  await page.getByRole('button', { name: 'Choose lists' }).click()
+  await page.getByRole('button', { name: 'Start ranking' }).click()
+  await page.locator('.card-body').first().click()
+  await page.locator('.choices button').first().click()
+  await page.getByText('Saved locally').waitFor()
+  await page.reload()
+  await expect(page.locator('.cover-button')).toHaveCount(1)
+  await expect(page.getByRole('button', { name: 'Cloud sync' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Share tier list' }).click()
+  await expect(page.getByRole('button', { name: 'Create portable link' })).toBeVisible()
+  await expect(page.getByText(/revocable/)).toHaveCount(0)
+  await page.evaluate(() => window.dispatchEvent(new Event('online')))
+  expect(cloudOps).toEqual([])
+})
+
 test('local import stays available until sign-in is configured', async ({ page, baseURL }) => {
   let enabled = false
   await page.route('https://tierstest.supabase.co/**', (route) => {

@@ -1,6 +1,11 @@
 import { z } from 'zod/mini'
 import type { Anime, Collection, List } from '../ranking/model'
 
+export const mediaFields = (manga: boolean) => `title { romaji english native }
+          coverImage { large extraLarge }
+          genres popularity trailer { site id }
+          description(asHtml: false) ${manga ? 'episodes: chapters' : 'episodes'} startDate { year month day }`
+
 const query = (manga: boolean) => `query ImportMedia($name: String, $id: Int, $chunk: Int!) {
   MediaListCollection(userName: $name, userId: $id, type: ${manga ? 'MANGA' : 'ANIME'}, chunk: $chunk, perChunk: 200) {
     hasNextChunk
@@ -10,10 +15,7 @@ const query = (manga: boolean) => `query ImportMedia($name: String, $id: Int, $c
       entries {
         mediaId score
         media {
-          title { romaji english native }
-          coverImage { large extraLarge }
-          genres popularity trailer { site id }
-          description(asHtml: false) ${manga ? 'episodes: chapters' : 'episodes'} startDate { year month day }
+          ${mediaFields(manga)}
         }
       }
     }
@@ -23,6 +25,16 @@ const query = (manga: boolean) => `query ImportMedia($name: String, $id: Int, $c
 const maybeText = z.nullish(z.string())
 const maybeNumber = z.nullish(z.number())
 const genres = z.nullish(z.array(z.string()))
+export const mediaSchema = z.object({
+  title: z.nullish(z.object({ romaji: maybeText, english: maybeText, native: maybeText })),
+  coverImage: z.nullish(z.object({ large: maybeText, extraLarge: maybeText })),
+  popularity: maybeNumber,
+  genres,
+  trailer: z.nullish(z.object({ site: maybeText, id: maybeText })),
+  description: maybeText,
+  episodes: maybeNumber,
+  startDate: z.nullish(z.object({ year: maybeNumber, month: maybeNumber, day: maybeNumber })),
+})
 const resultSchema = z.object({
   hasNextChunk: z.boolean(),
   user: z.object({
@@ -40,18 +52,7 @@ const resultSchema = z.object({
         z.object({
           mediaId: z.number(),
           score: maybeNumber,
-          media: z.nullish(
-            z.object({
-              title: z.nullish(z.object({ romaji: maybeText, english: maybeText, native: maybeText })),
-              coverImage: z.nullish(z.object({ large: maybeText, extraLarge: maybeText })),
-              popularity: maybeNumber,
-              genres,
-              trailer: z.nullish(z.object({ site: maybeText, id: maybeText })),
-              description: maybeText,
-              episodes: maybeNumber,
-              startDate: z.nullish(z.object({ year: maybeNumber, month: maybeNumber, day: maybeNumber })),
-            }),
-          ),
+          media: z.nullish(mediaSchema),
         }),
       ),
     }),
@@ -93,7 +94,80 @@ export function formatScore(score?: number | null, format?: string | null): stri
   }
 }
 
+export function mediaItem(
+  id: number,
+  media: z.infer<typeof mediaSchema> | null | undefined,
+  manga: boolean,
+  score?: number | null,
+  format?: string | null,
+): Anime {
+  const title = media?.title
+  return {
+    id,
+    kind: manga ? 'manga' : 'anime',
+    title: title?.romaji || title?.english || title?.native || 'Anime #' + id,
+    native: title?.native || '',
+    popularity: media?.popularity ?? undefined,
+    rating: score || undefined,
+    date: media?.startDate?.year
+      ? media.startDate.year * 10000 + (media.startDate.month || 0) * 100 + (media.startDate.day || 0)
+      : undefined,
+    artwork: media?.coverImage?.extraLarge || '',
+    trailer:
+      media?.trailer?.site && media.trailer.id
+        ? { site: media.trailer.site, id: media.trailer.id }
+        : undefined,
+    english: title?.english || '',
+    cover: media?.coverImage?.large || '',
+    description: description(media?.description),
+    genres: media?.genres ?? [],
+    episodes: media?.episodes ?? null,
+    year: media?.startDate?.year ?? null,
+    score: formatScore(score, format),
+  }
+}
+
 let blockedUntil = 0
+
+function wait(ms: number, signal: AbortSignal) {
+  signal.throwIfAborted()
+  return new Promise<void>((resolve, reject) => {
+    const stop = () => {
+      clearTimeout(timer)
+      reject(signal.reason)
+    }
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', stop)
+      resolve()
+    }, ms)
+    signal.addEventListener('abort', stop, { once: true })
+  })
+}
+
+// Serial pagination with a small initial burst, then space requests out.
+export function batch(signal: AbortSignal, progress: (message: string) => void) {
+  let pages = 0
+  return async function next<T>(message: string, load: () => Promise<T>): Promise<T> {
+    signal.throwIfAborted()
+    progress(message)
+    if (pages++) await wait(pages <= 4 ? 450 : 2100, signal)
+    for (let retries = 0; ; retries++) {
+      const delay = blockedUntil - Date.now()
+      if (delay > 0) {
+        progress('AniList is busy. Retrying in ' + Math.ceil(delay / 1000) + 's…')
+        await wait(delay + 200, signal)
+        progress(message)
+      }
+      try {
+        const result = await load()
+        signal.throwIfAborted()
+        return result
+      } catch (error) {
+        if (Date.now() >= blockedUntil || signal.aborted || retries >= 2) throw error
+      }
+    }
+  }
+}
 export async function requestGraph(query: string, variables: Record<string, unknown>, signal?: AbortSignal) {
   if (blockedUntil > Date.now())
     throw new Error(
@@ -166,30 +240,7 @@ export async function importCollection(
       for (const { mediaId: id, media, score } of group.entries) {
         list.ids.push(id)
         if (anime[id]) continue
-        const title = media?.title
-        anime[id] = {
-          id,
-          kind: manga ? 'manga' : 'anime',
-          title: title?.romaji || title?.english || title?.native || 'Anime #' + id,
-          native: title?.native || '',
-          popularity: media?.popularity ?? undefined,
-          rating: score || undefined,
-          date: media?.startDate?.year
-            ? media.startDate.year * 10000 + (media.startDate.month || 0) * 100 + (media.startDate.day || 0)
-            : undefined,
-          artwork: media?.coverImage?.extraLarge || '',
-          trailer:
-            media?.trailer?.site && media.trailer.id
-              ? { site: media.trailer.site, id: media.trailer.id }
-              : undefined,
-          english: title?.english || '',
-          cover: media?.coverImage?.large || '',
-          description: description(media?.description),
-          genres: media?.genres ?? [],
-          episodes: media?.episodes ?? null,
-          year: media?.startDate?.year ?? null,
-          score: formatScore(score, user.mediaListOptions?.scoreFormat),
-        }
+        anime[id] = mediaItem(id, media, manga, score, user.mediaListOptions?.scoreFormat)
       }
       groups.set(key, list)
     }

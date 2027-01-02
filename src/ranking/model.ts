@@ -19,10 +19,25 @@ export type Anime = {
   year: number | null
   episodes: number | null
   score: string
+  progress?: string
+  chartRank?: number
   unavailable?: boolean
 }
 export type List = { key: string; name: string; ids: number[]; custom: boolean }
+export type Chart = {
+  type: 'top'
+  kind: Kind
+  order: 'SCORE_DESC' | 'POPULARITY_DESC' | 'FAVOURITES_DESC'
+  limit: number
+  genre?: string
+  format?: string
+  from?: number
+  to?: number
+}
+export type MalEntry = { malId: number; title: string; status: string; score: number; progress: string }
+export type LocalSource = Chart | { type: 'mal'; unmatched: MalEntry[] }
 export type Collection = {
+  source?: LocalSource
   manga?: Collection
   characters?: Record<number, Anime>
   kind?: Kind
@@ -55,6 +70,12 @@ export const sortOptions = [
   ['date', 'Release date'],
 ] as const
 export type Sort = (typeof sortOptions)[number][0]
+export function orderOptions(profile: Collection): readonly (readonly [Sort, string])[] {
+  if (profile.kind === 'character') return sortOptions.filter(([key]) => key !== 'rating' && key !== 'date')
+  if (profile.source?.type === 'top')
+    return sortOptions.map(([key, name]) => [key, key === 'rating' ? 'Average score' : name] as const)
+  return sortOptions
+}
 export type Language = 'romaji' | 'english' | 'native'
 export const defaults = {
   width: 33,

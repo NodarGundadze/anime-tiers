@@ -19,11 +19,13 @@ export function placeholder(id: number, kind: Kind, title?: string): Anime {
 
 export function catalog(root: Collection, board: Board): Collection {
   const kind = board.kind ?? 'anime'
+  if (root.source && kind === root.kind) return root
   if (kind === 'anime') return root
   const lists = board.sources ?? []
   if (kind === 'character')
     return {
       ...root,
+      source: undefined,
       kind,
       lists,
       anime: root.characters ?? {},
@@ -50,7 +52,8 @@ export function ensureItems(original: Collection, boards: Board[], names = new M
   if (original.manga) root.manga = { ...original.manga, anime: { ...original.manga.anime } }
   for (const board of boards) {
     const kind = board.kind ?? 'anime'
-    if (kind === 'manga' && !root.manga) root.manga = catalog(original, { ...board, sources: [] })
+    if (kind === 'manga' && !root.source && !root.manga)
+      root.manga = catalog(original, { ...board, sources: [] })
     const target = catalog(root, board).anime
     const ids = board.tiers.flatMap((t) => t.ids).concat(board.sources?.flatMap((s) => s.ids) ?? [])
     for (const id of ids) if (!target[id]) target[id] = placeholder(id, kind, names.get(id))
@@ -60,7 +63,7 @@ export function ensureItems(original: Collection, boards: Board[], names = new M
 
 const fields =
   'id name { full native alternative } image { large } favourites description(asHtml:false) media(perPage:5,sort:POPULARITY_DESC){ nodes { title { romaji } } }'
-type Person = {
+export type Person = {
   id: number
   name?: { full: string; native: string; alternative?: string[] }
   image?: { large: string }
@@ -68,7 +71,7 @@ type Person = {
   favourites?: number
   media?: { nodes: { title: { romaji: string } }[] }
 }
-function person(c: Person, role?: string): Anime {
+export function person(c: Person, role?: string): Anime {
   return {
     id: c.id,
     kind: 'character',

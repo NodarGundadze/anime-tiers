@@ -13,6 +13,16 @@ npm.cmd run dev
 
 Open [Anime Tiers](http://127.0.0.1:5173/). The interface needs a viewport at least 960 CSS pixels wide. For a static production build, run `npm.cmd run build` and serve the generated `dist` directory. Assets use relative paths for GitHub Pages.
 
+## Start a collection
+
+Choose a source on the welcome screen or open **Collections** in the top right of the workspace. The list on the left reopens saved collections without fetching them again. Each collection has its own rankings and settings.
+
+- **AniList Profile** imports a public profile. Only a verified AniList account can enable private sync for its own lists.
+- **Top Lists** starts a standalone anime, manga or character chart. Choose a preset or enter a size from 1 to 20,000. Anime and manga support score, popularity and favorites with optional genre, format and release year filters. Characters use favorites. Choose **List order** to see the original chart order. Refresh fetches the same chart filters again and keeps ranked entries even when they drop out.
+- **Import File** accepts an [export from MyAnimeList](https://myanimelist.net/panel.php?go=export) in XML or gzip-compressed XML up to 32 MB unpacked. Choose one anime or manga file. The browser matches titles with AniList by media type and ID. File contents, including scores and progress, stay in the browser. Match unresolved titles with an AniList URL or ID in the preview or from the unmatched count after import. Choose the statuses to rank before starting.
+
+Top Lists and file imports are local collections. Each import creates a separate copy. You can export JSON or PNG and create portable links. A portable link includes the tier list name, tier labels and ranked IDs, so review names before sharing.
+
 ## Rank anime
 
 1. Enter a public username. The default selection includes Watching, Completed and Rewatching when available. Choose additional lists or custom lists, then click **Start ranking**.
@@ -33,7 +43,7 @@ Drag the divider to resize either side and double-click to reset the split. Open
 
 In **Tier library → New tier list**, choose Anime, Manga or Characters. Select an existing list as a tier template to reuse its labels, colors, heights and row order with empty tiers. The chart button shows ranking progress and the distribution across tiers.
 
-Character lists start empty. Use **Add characters** to choose anime from the imported collection, load public favorites or find individuals. Cast selection starts with main characters. Uncheck the option for supporting roles. Add another cast with the people button. The same AniList character ID only gets one ranking, even across several shows. Use **Lists** to filter by source. Biographies are collapsed to avoid spoilers.
+From an anime collection, create a character list and choose **Add characters**. Pick a single title or **Select multiple**, then **Load all** to fetch every cast page. Uncheck **Main characters only** to include supporting roles. A public AniList profile also lets you load all favorite characters. You can cancel and resume in the same dialog. **Add selected** saves your choices. Overlapping casts share one card per character. Use **Lists** to filter by source. Biographies are collapsed to avoid spoilers.
 
 Manga lists use your public entries. Search with the book button to add other manga, even if the imported manga collection is empty. Chapters replace episode counts. Manga, characters and anime have separate catalogs.
 
@@ -55,7 +65,7 @@ Phase 1 saves open as **My tier list**. Refresh once for native titles, populari
 
 ## Export and restore
 
-- **Export → JSON backup** downloads the active list, including the profile ID, list selections, tier names, colors, height overrides, ranked titles and positions, and skipped IDs. Back up each list separately. To restore, open the same AniList profile, choose **Import JSON** in the tier list menu and select the file. It opens as a separate list. JSON backups omit display preferences and undo history.
+- **Export → JSON backup** downloads the active list, including the collection ID, list selections, tier names, colors, height overrides, ranked titles and positions, and skipped IDs. Back up each list separately. To restore, reopen the same profile or recreate the matching chart or MAL collection, choose **Import JSON** in the tier list menu and select the file. It opens as a separate list. Keep your original MAL export for scores and progress. JSON backups omit display preferences and undo history.
 - **Export → PNG image** renders all tiers at the selected width, even those below the viewport. Choose whether to show the list name, username, poster titles and empty rows. Very large boards are divided into numbered parts. Click the download button for each part. Covers need network access. Missing covers are replaced by their titles.
 
 ## Optional cloud functions

@@ -27,7 +27,7 @@ import {
 import { useHandle } from '../ranking/drag'
 import { Trailer } from './Trailer'
 import { order, shuffle } from './order'
-import { titleOf, sortOptions, place, type Anime, type queueFor } from '../ranking/model'
+import { titleOf, orderOptions, place, type Anime, type queueFor } from '../ranking/model'
 import { Dropdown } from '../Dropdown'
 import { fetchGenres } from '../anilist/client'
 import { preferences, changeBoard, useApp } from '../store'
@@ -37,8 +37,13 @@ export function Metadata({ anime }: { anime: Anime }) {
   const { scores, year, episodes } = useApp((s) => s.prefs)
   return (
     <div className="metadata flex items-center">
+      {anime.chartRank && !anime.unavailable && (
+        <span className="chart-rank" title="Chart position">
+          #{anime.chartRank}
+        </span>
+      )}
       {scores && anime.score && (
-        <span className="score" title="Personal score">
+        <span className="score" title={anime.chartRank ? 'AniList average score' : 'Personal score'}>
           <Star fill="currentColor" />
           {anime.score}
         </span>
@@ -135,6 +140,7 @@ export function AnimeInfo({ anime, close }: { anime: Anime; close: () => void })
         <div>
           <Titles anime={anime} />
           <Metadata anime={anime} />
+          {anime.progress && <p className="mb-3 text-sm">MyAnimeList progress · {anime.progress}</p>}
           {anime.kind !== 'character' && <Genres key={anime.id} anime={anime} />}
           <div className="flex gap-5">
             <Trailer anime={anime} />
@@ -328,6 +334,9 @@ export function CollectionPanel({
   const profile = useApp((s) => s.active!)
   const manga = profile.kind === 'manga'
   const character = profile.kind === 'character'
+  const canAdd = !profile.source && (character || manga)
+  const fromFile = profile.source?.type === 'mal'
+  const unmatched = profile.source?.type === 'mal' ? profile.source.unmatched.length : 0
   const noun = character ? 'characters' : profile.kind === 'manga' ? 'manga' : 'anime'
   const included = useApp((s) => s.board!.included)
   const [later, setLater] = useState(false)
@@ -380,7 +389,7 @@ export function CollectionPanel({
         <div className="flex items-center gap-2">
           <h2>{character ? 'Characters' : profile.kind === 'manga' ? 'Manga' : 'Collection'}</h2>
           <span className="pill">{profile.count.toLocaleString()}</span>
-          {(character || manga) && (
+          {canAdd && (
             <button
               className="icon ml-auto"
               onClick={cast}
@@ -390,18 +399,28 @@ export function CollectionPanel({
               {manga ? <BookOpen /> : <UsersRound />}
             </button>
           )}
-          {(!character || Object.values(profile.anime).some((a) => a.unavailable)) && (
-            <button
-              className="icon ml-auto"
-              aria-label="Refresh collection"
-              disabled={busy}
-              onClick={refresh}
-              title={'Refresh collection · Last updated ' + new Date(profile.fetchedAt).toLocaleString()}
-            >
-              <RefreshCw className={busy ? 'animate-spin' : ''} />
+          {unmatched > 0 && (
+            <button className="link ml-auto" title="Match remaining titles" onClick={refresh}>
+              {unmatched} unmatched
             </button>
           )}
-          <button className="secondary" disabled={!profile.lists.length} onClick={lists}>
+          {!fromFile &&
+            (profile.source || !character || Object.values(profile.anime).some((a) => a.unavailable)) && (
+              <button
+                className="icon ml-auto"
+                aria-label="Refresh collection"
+                disabled={busy}
+                onClick={refresh}
+                title={'Refresh collection · Last updated ' + new Date(profile.fetchedAt).toLocaleString()}
+              >
+                <RefreshCw className={busy ? 'animate-spin' : ''} />
+              </button>
+            )}
+          <button
+            className={'secondary' + (fromFile && !unmatched ? ' ml-auto' : '')}
+            disabled={!profile.lists.length}
+            onClick={lists}
+          >
             <ListFilter />
             Lists <span>{profile.lists.filter((l) => included.includes(l.key)).length}</span>
           </button>
@@ -421,7 +440,7 @@ export function CollectionPanel({
             label={'Sort ' + noun}
             value={shuffled ? undefined : prefs.sort}
             placeholder="Shuffled"
-            options={sortOptions.filter(([k]) => !character || !['date', 'rating'].includes(k))}
+            options={orderOptions(profile)}
             onChange={(sort) => {
               randomize(undefined)
               preferences({ sort })
@@ -548,15 +567,17 @@ export function CollectionPanel({
             <p>
               {later
                 ? 'Skipped items will appear here.'
-                : character
-                  ? 'Choose an anime, load favorites or search by name.'
-                  : manga
-                    ? 'Search for a title or refresh your AniList manga.'
-                    : 'Review skipped titles or include more lists.'}
+                : profile.source
+                  ? 'Review your included lists or move a poster back to the collection.'
+                  : character
+                    ? 'Choose an anime, load favorites or search by name.'
+                    : manga
+                      ? 'Search for a title or refresh your AniList manga.'
+                      : 'Review skipped titles or include more lists.'}
             </p>
             {!later && (
-              <button className="link" onClick={character || manga ? cast : lists}>
-                {character ? 'Add characters' : manga ? 'Add manga' : 'Choose lists'}
+              <button className="link" onClick={canAdd ? cast : lists}>
+                {!canAdd ? 'Choose lists' : character ? 'Add characters' : 'Add manga'}
               </button>
             )}
           </div>

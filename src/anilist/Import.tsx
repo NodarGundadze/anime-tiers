@@ -1,9 +1,20 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { ArrowRight, Check, ChevronLeft, LoaderCircle, LockKeyhole, UserRound } from 'lucide-react'
+import {
+  ArrowRight,
+  Check,
+  ChevronLeft,
+  LoaderCircle,
+  LockKeyhole,
+  UserRound,
+  ChartNoAxesColumn,
+  FileText,
+  Library,
+} from 'lucide-react'
 import { CloudButton } from '../cloud/Cloud'
 import { selectedIds, type Collection } from '../ranking/model'
 import { db } from '../storage/db'
-import { openBoard } from '../store'
+import { openBoard, openLocal, resumeCollection, useApp } from '../store'
+import { MalFile, TopLists } from './Sources'
 import { Avatar, Brand, Help, Modal } from '../ui'
 import { importCollection } from './client'
 
@@ -21,6 +32,8 @@ export function ListPicker({
   apply: (keys: string[]) => void
 }) {
   const [keys, setKeys] = useState(initial)
+  const [working, wait] = useState(false)
+  const [problem, fail] = useState('')
   const count = selectedIds(profile.lists, keys).size
   return (
     <Modal title={first ? 'Choose your lists' : 'Included lists'} close={close} className="list-dialog">
@@ -81,12 +94,30 @@ export function ListPicker({
         {profile.kind === 'character' ? 'characters' : profile.kind === 'manga' ? 'manga' : 'anime'} selected
         {!first && ' · Existing ranks stay in place'}
       </p>
+      {problem && (
+        <p role="alert" className="error">
+          {problem}
+        </p>
+      )}
       <div className="actions">
-        <button className="secondary" onClick={close}>
+        <button className="secondary" disabled={working} onClick={close}>
           {first && <ChevronLeft />}
           {first ? 'Back' : 'Cancel'}
         </button>
-        <button className="primary" disabled={!count} onClick={() => apply(keys)}>
+        <button
+          className="primary"
+          disabled={!count || working}
+          onClick={async () => {
+            wait(true)
+            try {
+              await apply(keys)
+            } catch {
+              fail('Could not save this collection. Check browser storage and try again.')
+            } finally {
+              wait(false)
+            }
+          }}
+        >
           {first ? 'Start ranking' : 'Apply lists'}
           <ArrowRight />
         </button>
@@ -114,6 +145,7 @@ function ImportForm({ done }: { done?: () => void }) {
       const cached = await db.profiles
         .where('name')
         .equalsIgnoreCase(username)
+        .filter((c) => !c.source)
         .first()
         .catch(() => undefined)
       const profile =
@@ -197,14 +229,109 @@ function ImportForm({ done }: { done?: () => void }) {
   )
 }
 
-export function SwitchProfile({ close }: { close: () => void }) {
+function ImportSources({ done }: { done?: () => void }) {
+  const [tab, select] = useState('AniList Profile')
+  const [candidate, review] = useState<Collection>()
   return (
-    <Modal title="Switch profile" close={close}>
-      <p className="mb-5">
-        Each profile has its own tier lists saved in this browser. Enter a username to import or resume a
-        collection.
-      </p>
-      <ImportForm done={close} />
+    <>
+      <div className="segments source-tabs">
+        {['AniList Profile', 'Top Lists', 'Import File'].map((label) => (
+          <button key={label} aria-pressed={tab === label} onClick={() => select(label)}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {tab === 'AniList Profile' ? (
+        <ImportForm done={done} />
+      ) : tab === 'Top Lists' ? (
+        <TopLists done={done} />
+      ) : (
+        <MalFile accept={review} />
+      )}
+      {candidate && (
+        <ListPicker
+          profile={candidate}
+          initial={candidate.lists.map((l) => l.key)}
+          first
+          close={() => review(undefined)}
+          apply={async (keys) => {
+            await openLocal(candidate, keys)
+            done?.()
+          }}
+        />
+      )}
+      {!done && tab === 'AniList Profile' && <CloudButton welcome />}
+    </>
+  )
+}
+
+type Summary = Pick<Collection, 'userId' | 'name' | 'count' | 'kind' | 'fetchedAt'> & { type?: 'mal' | 'top' }
+export function Collections({ close }: { close: () => void }) {
+  const active = useApp((s) => s.collection?.userId)
+  const [saved, setSaved] = useState<Summary[]>([])
+  const [error, fail] = useState('')
+  const [busy, wait] = useState(false)
+  useEffect(() => {
+    const rows: Summary[] = []
+    void db.profiles
+      .each(({ name, count, userId, source, kind, fetchedAt }) => {
+        rows.push({ name, count, userId, kind, fetchedAt, type: source?.type })
+      })
+      .then(() => setSaved(rows.sort((a, b) => b.fetchedAt - a.fetchedAt)))
+      .catch(() => fail('Unable to read saved collections.'))
+  }, [])
+  return (
+    <Modal title="Collections" close={close} className="collections-dialog">
+      <div className="collection-columns">
+        <div>
+          <h3 className="small-title mb-3 flex items-center gap-2">
+            <Library size={15} />
+            Saved here
+          </h3>
+          <div className="saved-sources">
+            {saved.map((c) => {
+              const Icon = c.type === 'top' ? ChartNoAxesColumn : c.type === 'mal' ? FileText : UserRound
+              return (
+                <button
+                  key={c.userId}
+                  aria-current={c.userId === active}
+                  disabled={busy}
+                  onClick={async () => {
+                    if (c.userId === active) return close()
+                    wait(true)
+                    try {
+                      await resumeCollection(c.userId)
+                      close()
+                    } catch {
+                      wait(false)
+                      fail('Could not open this collection.')
+                    }
+                  }}
+                >
+                  <Icon />
+                  <span>
+                    <b>{c.name}</b>
+                    <small>
+                      {c.type === 'top' ? 'Top List' : c.type === 'mal' ? 'MyAnimeList' : 'AniList'} ·{' '}
+                      {c.count} {c.kind === 'character' ? 'characters' : (c.kind ?? 'anime')}
+                    </small>
+                  </span>
+                  {active === c.userId && <Check />}
+                </button>
+              )
+            })}
+          </div>
+          {error && (
+            <p role="alert" className="error">
+              {error}
+            </p>
+          )}
+        </div>
+        <div>
+          <h3 className="small-title mb-3">Open a collection</h3>
+          <ImportSources done={close} />
+        </div>
+      </div>
     </Modal>
   )
 }
@@ -223,11 +350,8 @@ export function Welcome() {
             <br />
             <span>Your tiers.</span>
           </h1>
-          <p className="intro">
-            Turn your AniList collection into a personalized tier list with drag and drop.
-          </p>
-          <ImportForm />
-          <CloudButton welcome />
+          <p className="intro">Rank anime, manga and characters from your collection or a global chart.</p>
+          <ImportSources />
         </section>
       </div>
       <footer>
