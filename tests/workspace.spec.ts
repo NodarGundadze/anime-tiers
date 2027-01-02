@@ -7,6 +7,7 @@ const entry = (id: number) => ({
   media: {
     title: { romaji: 'Anime ' + id, english: 'English ' + id, native: '作品' + id },
     popularity: id * 10,
+    genres: id === 2 ? [] : ['Action', 'Adventure', 'Sci-Fi', 'Slice of Life'],
     trailer: id === 1 ? { site: 'youtube', id: 'example' } : null,
     episodes: 12,
     description: 'Synopsis &amp; details<br><script>blocked()</script>',
@@ -18,6 +19,8 @@ async function mock(page: Page, count = 40) {
   let version = 0
   await page.route('https://graphql.anilist.co/', (route) => {
     const { variables, query } = route.request().postDataJSON()
+    if (query.includes('query Genres'))
+      return route.fulfill({ json: { data: { Media: { genres: ['Fantasy', 'Drama'] } } } })
     const characters = [1, 2].map((id) => ({
       id,
       name: { full: 'Person ' + id },
@@ -136,8 +139,14 @@ test('import, overlap, filters, skip and restore, details, refresh and restart',
   await page.locator('.card-body').first().click()
   await expect(page.locator('.synopsis')).toContainText('Synopsis & details')
   await expect(page.locator('.info-dialog .score')).toHaveText('9.2/10')
+  const genres = page.getByRole('list', { name: 'Genres' })
+  await expect(genres.locator('li')).toHaveText(['Action', 'Adventure', 'Sci-Fi', 'Slice of Life'])
   await page.locator('.choices button').first().click()
   await expect(posters(page)).toHaveAttribute('aria-label', 'Anime 1')
+  await page.locator('.card-body').first().click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await expect(genres).toHaveCount(0)
+  await button(page, 'Close').click()
   await page.getByLabel('Refresh collection').click()
   await expect(page.getByText(/Collection refreshed/)).toBeVisible()
   await expect(page.locator('.removed')).toHaveCount(1)
@@ -147,6 +156,7 @@ test('import, overlap, filters, skip and restore, details, refresh and restart',
   await page.reload()
   await expect(posters(page)).toHaveAttribute('aria-label', 'Anime 1')
   await posters(page).click()
+  await expect(genres.locator('li')).toHaveText(['Action', 'Adventure', 'Sci-Fi', 'Slice of Life'])
   await page.getByText('Return to collection').click()
   await expect(posters(page)).toHaveCount(0)
 })
@@ -609,7 +619,7 @@ test('Phase 2 opens an existing Phase 1 browser save and adds metadata on refres
           const profile = profiles.get(7)
           profile.onsuccess = () => {
             for (const item of Object.values(profile.result.anime) as Record<string, unknown>[]) {
-              for (const key of ['native', 'trailer', 'popularity', 'rating', 'date', 'artwork'])
+              for (const key of ['native', 'trailer', 'popularity', 'rating', 'date', 'artwork', 'genres'])
                 delete item[key]
             }
             profiles.put(profile.result)
@@ -632,6 +642,16 @@ test('Phase 2 opens an existing Phase 1 browser save and adds metadata on refres
   await expect(posters(page)).toHaveAttribute('aria-label', 'Anime 1')
   await expect(page.locator('.number')).toHaveCount(0)
   await expect(page.getByText('Skipped 1')).toBeVisible()
+  let genreRequests = 0
+  page.on('request', (request) => {
+    if (request.postData()?.includes('query Genres')) genreRequests++
+  })
+  for (let i = 0; i < 2; i++) {
+    await posters(page).click()
+    await expect(page.getByRole('list', { name: 'Genres' }).locator('li')).toHaveText(['Fantasy', 'Drama'])
+    await button(page, 'Close').click()
+  }
+  expect(genreRequests).toBe(1)
   const refresh = page.getByText('Refresh for popularity', { exact: false })
   await refresh.click()
   await expect(refresh).toHaveCount(0)

@@ -91,6 +91,20 @@
 .detail-grid .metadata {
   margin: 14px 0;
 }
+.detail-genres {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 14px;
+}
+.detail-genres li {
+  padding: 3px 9px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--lavender);
+  font-size: 12px;
+  font-weight: 550;
+}
 .detail-grid .link svg {
   width: 14px;
   height: 14px;

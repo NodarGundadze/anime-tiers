@@ -29,6 +29,7 @@ import { Trailer } from './Trailer'
 import { order, shuffle } from './order'
 import { titleOf, sortOptions, place, type Anime, type queueFor } from '../ranking/model'
 import { Dropdown } from '../Dropdown'
+import { fetchGenres } from '../anilist/client'
 import { preferences, changeBoard, useApp } from '../store'
 import { Cover, Modal } from '../ui'
 
@@ -82,6 +83,36 @@ function Titles({ anime }: { anime: Anime }) {
   )
 }
 
+const genreCache = new Map<number, string[]>()
+
+function Genres({ anime }: { anime: Anime }) {
+  const { id, genres } = anime
+  const [loaded, setLoaded] = useState(() => genreCache.get(id))
+  useEffect(() => {
+    if (genres || loaded) return
+    const controller = new AbortController()
+    fetchGenres(id, controller.signal)
+      .then((items) => {
+        if (controller.signal.aborted) return
+        genreCache.set(id, items)
+        setLoaded(items)
+      })
+      .catch(() => {
+        // Keep the cached details usable offline. Try again on the next open.
+      })
+    return () => controller.abort()
+  }, [id, genres, loaded])
+  const items = genres ?? loaded
+  if (!items?.length) return null
+  return (
+    <ul className="detail-genres" aria-label="Genres">
+      {items.map((genre) => (
+        <li key={genre}>{genre}</li>
+      ))}
+    </ul>
+  )
+}
+
 export function AnimeInfo({ anime, close }: { anime: Anime; close: () => void }) {
   const tiers = useApp((s) => s.board!.tiers)
   const row = tiers.find((t) => t.ids.includes(anime.id))
@@ -104,6 +135,7 @@ export function AnimeInfo({ anime, close }: { anime: Anime; close: () => void })
         <div>
           <Titles anime={anime} />
           <Metadata anime={anime} />
+          {anime.kind !== 'character' && <Genres key={anime.id} anime={anime} />}
           <div className="flex gap-5">
             <Trailer anime={anime} />
             <a

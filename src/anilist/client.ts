@@ -12,7 +12,7 @@ const query = (manga: boolean) => `query ImportMedia($name: String, $id: Int, $c
         media {
           title { romaji english native }
           coverImage { large extraLarge }
-          popularity trailer { site id }
+          genres popularity trailer { site id }
           description(asHtml: false) ${manga ? 'episodes: chapters' : 'episodes'} startDate { year month day }
         }
       }
@@ -22,6 +22,7 @@ const query = (manga: boolean) => `query ImportMedia($name: String, $id: Int, $c
 
 const maybeText = z.nullish(z.string())
 const maybeNumber = z.nullish(z.number())
+const genres = z.nullish(z.array(z.string()))
 const resultSchema = z.object({
   hasNextChunk: z.boolean(),
   user: z.object({
@@ -44,6 +45,7 @@ const resultSchema = z.object({
               title: z.nullish(z.object({ romaji: maybeText, english: maybeText, native: maybeText })),
               coverImage: z.nullish(z.object({ large: maybeText, extraLarge: maybeText })),
               popularity: maybeNumber,
+              genres,
               trailer: z.nullish(z.object({ site: maybeText, id: maybeText })),
               description: maybeText,
               episodes: maybeNumber,
@@ -123,6 +125,12 @@ export async function requestGraph(query: string, variables: Record<string, unkn
   return data?.data
 }
 
+// Older local imports have no genres. Only fetch the title being viewed.
+export async function fetchGenres(id: number, signal: AbortSignal) {
+  const data = await requestGraph('query Genres($id: Int!) { Media(id: $id) { genres } }', { id }, signal)
+  return genres.parse(data.Media.genres) ?? []
+}
+
 async function fetchPage(profile: string | number, chunk: number, manga: boolean, signal?: AbortSignal) {
   const variables = typeof profile === 'number' ? { id: profile, chunk } : { name: profile, chunk }
   const data = await requestGraph(query(manga), variables, signal)
@@ -177,6 +185,7 @@ export async function importCollection(
           english: title?.english || '',
           cover: media?.coverImage?.large || '',
           description: description(media?.description),
+          genres: media?.genres ?? [],
           episodes: media?.episodes ?? null,
           year: media?.startDate?.year ?? null,
           score: formatScore(score, user.mediaListOptions?.scoreFormat),

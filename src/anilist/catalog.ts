@@ -159,7 +159,7 @@ export async function lookup(kind: Kind, ids: number[], signal: AbortSignal): Pr
 }
 export async function searchManga(term: string, page: number, signal: AbortSignal) {
   const data = await requestGraph(
-    'query FindManga($term:String!,$page:Int!){Page(page:$page,perPage:20){pageInfo{hasNextPage} media(type:MANGA,search:$term){id title{romaji english native} coverImage{large} chapters startDate{year} description(asHtml:false) popularity}}}',
+    'query FindManga($term:String!,$page:Int!){Page(page:$page,perPage:20){pageInfo{hasNextPage} media(type:MANGA,search:$term){id title{romaji english native} coverImage{large} chapters startDate{year} description(asHtml:false) genres popularity}}}',
     { term, page },
     signal,
   )
@@ -171,6 +171,7 @@ export async function searchManga(term: string, page: number, signal: AbortSigna
       chapters: number
       startDate: { year: number }
       description: string
+      genres?: string[]
       popularity: number
     }) => ({
       ...placeholder(v.id, 'manga', v.title.romaji || v.title.english),
@@ -181,6 +182,7 @@ export async function searchManga(term: string, page: number, signal: AbortSigna
       episodes: v.chapters,
       year: v.startDate.year,
       description: description(v.description),
+      genres: v.genres ?? [],
       popularity: v.popularity,
     }),
   )

@@ -16,7 +16,7 @@ Open [Anime Tiers](http://127.0.0.1:5173/). The interface needs a viewport at le
 ## Rank anime
 
 1. Enter a public username. The default selection includes Watching, Completed and Rewatching when available. Choose additional lists or custom lists, then click **Start ranking**.
-2. Drag cards onto rows. Click a card to read the full synopsis and choose a tier. **Skip** moves undecided titles to the Skipped tab.
+2. Drag cards onto rows. Click a card or ranked poster to see its genres, read the full synopsis and choose a tier. **Skip** moves undecided titles to the Skipped tab.
 3. Drag posters to rearrange them. Click a poster number and enter a new position. Enter or leaving the field confirms the change. Escape cancels. Positions are per tier and clamp to the first or last available slot.
 4. Drag a poster back to the collection to unrank it. Click the tier label to rename, recolor, move, clear or delete the row. The grip on the right also reorders rows.
 5. Use **Undo** and **Redo** for the last 100 changes to the current list, including moves, skips, tier edits and resets. History starts over when you switch lists or profiles, refresh AniList data or reload the app.

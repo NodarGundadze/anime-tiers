@@ -15,6 +15,7 @@ export type Anime = {
   english: string
   cover: string
   description: string
+  genres?: string[]
   year: number | null
   episodes: number | null
   score: string
