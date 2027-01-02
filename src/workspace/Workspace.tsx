@@ -39,6 +39,7 @@ import { AnimeInfo, CollectionPanel } from '../collection/Collection'
 import { RankingDrag } from '../ranking/drag'
 import { queueFor } from '../ranking/model'
 import { Tiers } from '../ranking/Tiers'
+import { useRankedSearch } from '../ranking/RankedSearch'
 import { Avatar, Brand, Help, Modal } from '../ui'
 import { Confirm, Settings, TierDialog } from './Dialogs'
 
@@ -121,6 +122,7 @@ export function Workspace() {
   const profile = useApp((s) => s.active!)
   const root = useApp((s) => s.collection!)
   const board = useApp((s) => s.board!)
+  const ranked = useRankedSearch()
   const prefs = useApp((s) => s.prefs)
   const undo = useApp((s) => s.past.length > 0)
   const redo = useApp((s) => s.future.length > 0)
@@ -339,6 +341,7 @@ export function Workspace() {
           >
             <CollectionPanel
               key={board.id}
+              findRanked={ranked.start}
               queue={queue}
               open={open}
               lists={lists}
@@ -354,45 +357,50 @@ export function Workspace() {
             {divider}
             <section className="ranking">
               <header className="ranking-head flex items-center">
-                <h2>
-                  <button
-                    className="board-name"
-                    title="Manage tier lists"
-                    aria-label={'Manage tier lists · ' + board.name}
-                    onClick={() => setModal('library')}
-                  >
-                    <span className="truncate">{board.name}</span>
-                    <ChevronDown />
-                  </button>
-                </h2>
-                <div className="progress flex items-center gap-3">
-                  <span>
-                    <b>{queue.ranked}</b> / {queue.total} ranked
-                  </span>
-                  <div>
-                    <div style={{ width: percent + '%' }} />
-                  </div>
-                </div>
-                <button
-                  className="icon ml-auto"
-                  title="Ranking statistics"
-                  aria-label="Ranking statistics"
-                  onClick={() => setModal('stats')}
-                >
-                  <BarChart3 />
-                </button>
-                <button className="secondary add-tier" onClick={() => setModal('add')}>
-                  <Plus />
-                  Add tier
-                </button>
-                <button
-                  className="icon"
-                  onClick={() => setModal('reset')}
-                  title="Reset rankings"
-                  aria-label="Reset rankings"
-                >
-                  <RotateCcw />
-                </button>
+                {ranked.toolbar || (
+                  <>
+                    <h2>
+                      <button
+                        className="board-name"
+                        title="Manage tier lists"
+                        aria-label={'Manage tier lists · ' + board.name}
+                        onClick={() => setModal('library')}
+                      >
+                        <span className="truncate">{board.name}</span>
+                        <ChevronDown />
+                      </button>
+                    </h2>
+                    <div className="progress flex items-center gap-3">
+                      <span>
+                        <b>{queue.ranked}</b> / {queue.total} ranked
+                      </span>
+                      <div>
+                        <div style={{ width: percent + '%' }} />
+                      </div>
+                    </div>
+                    {ranked.button}
+                    <button
+                      className="icon"
+                      title="Ranking statistics"
+                      aria-label="Ranking statistics"
+                      onClick={() => setModal('stats')}
+                    >
+                      <BarChart3 />
+                    </button>
+                    <button className="secondary add-tier" onClick={() => setModal('add')}>
+                      <Plus />
+                      Add tier
+                    </button>
+                    <button
+                      className="icon"
+                      onClick={() => setModal('reset')}
+                      title="Reset rankings"
+                      aria-label="Reset rankings"
+                    >
+                      <RotateCcw />
+                    </button>
+                  </>
+                )}
                 <button
                   className="icon"
                   aria-label={full ? 'Exit fullscreen' : 'Fullscreen tier list'}
@@ -402,7 +410,7 @@ export function Workspace() {
                   {full ? <Minimize /> : <Maximize />}
                 </button>
               </header>
-              <Tiers key={board.id} open={open} edit={edit} drag={drag} />
+              <Tiers key={board.id} match={ranked.match} open={open} edit={edit} drag={drag} />
             </section>
           </div>
         )}

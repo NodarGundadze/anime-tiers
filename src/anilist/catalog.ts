@@ -150,10 +150,10 @@ export async function lookup(kind: Kind, ids: number[], signal: AbortSignal): Pr
     (v: {
       id: number
       title: { romaji: string; english: string; native: string }
-      coverImage: { large: string }
+      coverImage: { large: string } | null
     }) => ({
       ...placeholder(v.id, kind, v.title.romaji || v.title.english),
-      cover: v.coverImage.large,
+      cover: v.coverImage?.large || '',
       english: v.title.english || '',
       native: v.title.native || '',
       unavailable: false,

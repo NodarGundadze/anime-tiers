@@ -180,7 +180,7 @@ export function TierDialog({ row, close }: { row?: Tier } & Close) {
   )
 }
 
-function Size({
+export function Size({
   label,
   min,
   max,
@@ -193,7 +193,7 @@ function Size({
   max: number
   value: number
   set: (value: number) => void
-  unit?: 'px' | '%'
+  unit?: 'px' | '%' | ''
 }) {
   const [draft, edit] = useState<string>()
   const automatic = unit === 'px' && min > 0
@@ -201,7 +201,7 @@ function Size({
   const auto = automatic && value === 0
   const position = auto ? start : value
   const progress = ((position - start) / (max - start)) * 100
-  const display = auto ? 'Auto' : value + (unit === '%' ? '%' : ' px')
+  const display = auto ? 'Auto' : value + (unit === 'px' ? ' px' : unit)
   function commit() {
     edit(undefined)
     if (!draft?.trim()) return
@@ -227,8 +227,8 @@ function Size({
         <input
           type="text"
           inputMode="numeric"
-          aria-label={label + ' value in ' + (unit === '%' ? 'percent' : 'pixels')}
-          title={min + '–' + max + ' ' + unit + (automatic ? ' · 0 for Auto' : '')}
+          aria-label={unit ? label + ' value in ' + (unit === '%' ? 'percent' : 'pixels') : label}
+          title={min + '–' + max + (unit ? ' ' + unit : '') + (automatic ? ' · 0 for Auto' : '')}
           placeholder={auto ? 'Auto' : undefined}
           value={draft ?? (auto ? '' : value)}
           {...selectOnFocus}
@@ -244,7 +244,7 @@ function Size({
             }
           }}
         />
-        {(!auto || draft) && <span aria-hidden>{unit}</span>}
+        {unit && (!auto || draft) && <span aria-hidden>{unit}</span>}
       </label>
     </div>
   )

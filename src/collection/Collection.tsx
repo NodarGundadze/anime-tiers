@@ -26,7 +26,7 @@ import {
 } from 'lucide-react'
 import { useHandle } from '../ranking/drag'
 import { Trailer } from './Trailer'
-import { order, shuffle } from './order'
+import { order, rankedMatches, shuffle } from './order'
 import { titleOf, orderOptions, place, type Anime, type queueFor } from '../ranking/model'
 import { Dropdown } from '../Dropdown'
 import { fetchGenres } from '../anilist/client'
@@ -316,6 +316,7 @@ function FocusCard({ anime, open }: { anime: Anime; open: OpenInfo }) {
 
 export function CollectionPanel({
   queue,
+  findRanked,
   cast,
   lists,
   open,
@@ -324,6 +325,7 @@ export function CollectionPanel({
   returning,
 }: {
   queue: ReturnType<typeof queueFor>
+  findRanked: (query: string) => void
   cast: () => void
   lists: () => void
   open: OpenInfo
@@ -349,6 +351,11 @@ export function CollectionPanel({
     [settings, character],
   )
   const [search, find] = useState('')
+  const tiers = useApp((s) => s.board!.tiers)
+  const matches = useMemo(
+    () => rankedMatches(tiers, profile.anime, search).length,
+    [tiers, profile.anime, search],
+  )
   const [focus, setFocus] = useState(false)
   const [random, randomize] = useState<Map<number, number>>()
   const source = later ? queue.skipped : queue.unranked
@@ -505,6 +512,13 @@ export function CollectionPanel({
           </div>
         </div>
       </div>
+      {matches > 0 && (
+        <button className="ranked-link link" onClick={() => findRanked(search)}>
+          <Search />
+          {matches === 1 ? 'View 1 ranked match' : 'View ' + matches + ' ranked matches'}
+          <ChevronRight className="ml-auto" />
+        </button>
+      )}
       {old && (
         <button className="link py-2" onClick={refresh} disabled={busy}>
           Refresh for popularity, native titles and trailers
@@ -547,7 +561,9 @@ export function CollectionPanel({
         ) : search.trim() ? (
           <div className="empty">
             <Search />
-            <b>No matching {noun}</b>
+            <b>
+              No matching {later ? 'skipped' : 'unranked'} {noun}
+            </b>
             <button className="link" onClick={() => find('')}>
               Clear search
             </button>

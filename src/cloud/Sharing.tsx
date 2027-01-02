@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, Check, Copy, Link, Trash2, ExternalLink } from 'lucide-react'
 import { useApp } from '../store'
 import { Brand, Cover, Modal } from '../ui'
@@ -6,6 +6,7 @@ import { Dropdown } from '../Dropdown'
 import { contrast } from '../ranking/contrast'
 import { mediaNames, type Anime } from '../ranking/model'
 import { lookup } from '../anilist/catalog'
+import { batch } from '../anilist/client'
 import { snapshot, type Snapshot } from './schema'
 import { compare, decodeSnapshot, encodeSnapshot } from './share'
 import { links, publish, revoke, showCloud, useCloud, view } from './client'
@@ -146,8 +147,8 @@ export function SharedView({ hash }: { hash: string }) {
   const [error, fail] = useState('')
   const [items, set] = useState<Record<number, Anime>>({})
   const [index, select] = useState(-1)
-  const [page, next] = useState(0)
-  const [loading, setLoading] = useState(false)
+  const offset = useRef(0)
+  const [progress, report] = useState('')
   const [retry, reload] = useState(0)
   const { board, others } = useApp()
   useEffect(() => {
@@ -155,31 +156,37 @@ export function SharedView({ hash }: { hash: string }) {
     const task = key === 'view' ? decodeSnapshot(value) : view(value)
     task.then(load).catch(() => fail('This link is invalid, unavailable or has been revoked.'))
   }, [hash])
-  const ids = shared?.tiers.flatMap((t) => t.ids) ?? []
+  const ids = useMemo(() => shared?.tiers.flatMap((t) => t.ids) ?? [], [shared])
   useEffect(() => {
     if (!shared || !ids.length) return
     const controller = new AbortController()
     const signal = controller.signal
-    const batch = ids.slice(page * 50, (page + 1) * 50)
-    if (!batch.length) return
-    setLoading(true)
+    const next = batch(signal, report)
     fail('')
-    lookup(shared.kind, batch, signal)
-      .then((found) => {
-        if (!signal.aborted)
-          set((before) => ({ ...before, ...Object.fromEntries(found.map((a) => [a.id, a])) }))
-      })
+    async function loadPosters(kind: Snapshot['kind']) {
+      while (offset.current < ids.length) {
+        const group = ids.slice(offset.current, offset.current + 50)
+        const found = await next(`Loading titles and posters · ${offset.current} of ${ids.length}`, () =>
+          lookup(kind, group, signal),
+        )
+        if (signal.aborted) return
+        set((before) => ({ ...before, ...Object.fromEntries(found.map((a) => [a.id, a])) }))
+        // A removed entry can be missing from the response. Advance by IDs requested.
+        offset.current += group.length
+      }
+    }
+    void loadPosters(shared.kind)
       .catch(() => {
-        if (!signal.aborted) fail('Could not load artwork. AniList links are still available.')
+        if (!signal.aborted) fail('Could not finish loading titles and posters. AniList links still work.')
       })
       .finally(() => {
-        if (!signal.aborted) setLoading(false)
+        if (!signal.aborted) report('')
       })
     return () => controller.abort()
-  }, [shared, page, retry])
+  }, [shared, ids, retry])
   const lists = board ? [board, ...others].filter((b) => (b.kind ?? 'anime') === shared?.kind) : []
   const local = lists[index]
-  const rows = local && shared ? compare(shared, snapshot(local)) : []
+  const rows = useMemo(() => (local && shared ? compare(shared, snapshot(local)) : []), [local, shared])
   function poster(id: number, n: number) {
     const item = items[id]
     return (
@@ -225,6 +232,7 @@ export function SharedView({ hash }: { hash: string }) {
             <div>
               <div className="small-title">
                 Shared {mediaNames[shared.kind].toLowerCase()} · {ids.length} ranked
+                {progress && <span role="status"> · {progress}</span>}
               </div>
               <h1>{shared.name}</h1>
             </div>
@@ -272,11 +280,6 @@ export function SharedView({ hash }: { hash: string }) {
                 <div>{t.ids.map(poster)}</div>
               </section>
             ))
-          )}
-          {ids.length > (page + 1) * 50 && (
-            <button className="secondary my-4" disabled={loading} onClick={() => next((n) => n + 1)}>
-              Load more artwork
-            </button>
           )}
         </>
       )}

@@ -70,6 +70,59 @@
 .setting input:focus-visible {
   outline: 2px solid var(--lavender);
 }
+.export-dialog {
+  width: 470px;
+}
+.export-dialog .segments {
+  margin-bottom: 16px;
+}
+.export-dialog .settings-content {
+  gap: 14px;
+}
+.export-dialog .size {
+  grid-template-columns: 100px minmax(0, 1fr) 54px;
+  font-size: 14px;
+}
+.export-dialog .size-value input {
+  text-align: center;
+}
+.png-mode {
+  display: flex;
+  gap: 10px;
+}
+.png-mode button {
+  flex: 1;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  height: 42px;
+  color: var(--soft);
+  font-size: 13px;
+  font-weight: 550;
+}
+.png-mode button:hover {
+  border-color: var(--muted);
+}
+.png-mode button[aria-pressed='true'] {
+  color: var(--lavender);
+  border-color: var(--lavender);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.png-summary {
+  background: var(--bg);
+  border-radius: 9px;
+  padding: 10px 14px;
+  font-variant-numeric: tabular-nums;
+}
+.png-summary b {
+  color: var(--lavender);
+}
+.png-summary p + p {
+  margin-top: 4px;
+}
 .info-dialog {
   width: 560px;
 }

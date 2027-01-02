@@ -33,6 +33,8 @@ Top Lists and file imports are local collections. Each import creates a separate
 
 ## Collection and layout
 
+**Find ranked** above the board searches every tier in the current list. Type a name to highlight the poster and see its tier and position. Use the arrows to cycle through matches. Click the result to bring it back into view. You can also open ranked matches from the collection search. The two searches work independently so you can keep a card in view for comparison.
+
 Search Romaji, English and native titles. Sort by title, personal score, popularity or release date. Use the arrow to reverse ordering. Shuffle temporarily randomizes the remaining titles. Choose a sort order to end shuffle. Focus mode shows one anime at a time with tier buttons and **Skip**.
 
 The play button appears when AniList lists a supported trailer. Clicking it loads the host's player. Use the external link if the host restricts embedded playback.
@@ -49,7 +51,7 @@ Manga lists use your public entries. Search with the book button to add other ma
 
 ## Sharing and comparing
 
-**Share tier list** creates a read-only snapshot of the active list name, type, tier labels, colors, height overrides and ranked IDs in order. Shared views load artwork from AniList in groups of up to 50. Scores, profile ID, skipped items, source lists and other boards are excluded. The name and labels are visible to anyone with the link.
+**Share tier list** creates a read-only snapshot of the active list name, type, tier labels, colors, height overrides and ranked IDs in order. Shared views automatically load titles and posters from AniList in groups of up to 50. If loading stops, **Retry** resumes at the interrupted group. Scores, profile ID, skipped items, source lists and other boards are excluded. The name and labels are visible to anyone with the link.
 
 - A portable link stores the snapshot in the URL fragment. It cannot be revoked. Large lists may exceed the size limit. A localhost link only works with a local server at that address. Generate links from a published Phase 3 site to share with friends.
 - With cloud access, create and revoke short snapshot links from the same dialog. Revocation stops future retrieval and cannot erase previous copies.
@@ -66,7 +68,7 @@ Phase 1 saves open as **My tier list**. Refresh once for native titles, populari
 ## Export and restore
 
 - **Export → JSON backup** downloads the active list, including the collection ID, list selections, tier names, colors, height overrides, ranked titles and positions, and skipped IDs. Back up each list separately. To restore, reopen the same profile or recreate the matching chart or MAL collection, choose **Import JSON** in the tier list menu and select the file. It opens as a separate list. Keep your original MAL export for scores and progress. JSON backups omit display preferences and undo history.
-- **Export → PNG image** renders all tiers at the selected width, even those below the viewport. Choose whether to show the list name, username, poster titles and empty rows. Very large boards are divided into numbered parts. Click the download button for each part. Covers need network access. Missing covers are replaced by their titles.
+- **Export → PNG image** defaults to **Single image** for the entire board. Use the **Columns** slider or type a number from 1 to 50 to set how many posters fit across each tier. This only changes the export. The size readout shows the actual dimensions. Very tall images scale down proportionally to stay under 32,768 pixels high. Choose more columns or **Separate parts** to retain the selected width. Download each numbered part using the button. You can include the list name, username or collection name, poster titles and empty tiers. Missing covers are replaced by their titles.
 
 ## Optional cloud functions
 

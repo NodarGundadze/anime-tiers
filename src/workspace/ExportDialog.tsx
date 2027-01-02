@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
-import { Download, FileJson, Image, LoaderCircle } from 'lucide-react'
-import { layout, renderPage, type Options } from '../export/png'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Download, FileJson, Files, Image, LoaderCircle, RectangleVertical } from 'lucide-react'
+import { defaultColumns, layout, maxColumns, renderPage, type Options } from '../export/png'
 import { backup, download } from '../storage/backup'
 import { useApp } from '../store'
 import { Modal } from '../ui'
 import { Dropdown } from '../Dropdown'
-import { Toggle } from './Dialogs'
+import { Size, Toggle } from './Dialogs'
 import { ImportBackup } from './Library'
 
 export function ExportDialog({ close }: { close: () => void }) {
@@ -14,6 +14,8 @@ export function ExportDialog({ close }: { close: () => void }) {
   const prefs = useApp((s) => s.prefs)
   const board = useApp((s) => s.board!)
   const [options, set] = useState<Options>({
+    mode: 'single',
+    columns: defaultColumns(prefs),
     width: 2560,
     titles: prefs.titles,
     heading: true,
@@ -25,9 +27,9 @@ export function ExportDialog({ close }: { close: () => void }) {
   const [message, show] = useState('')
   const [done, progress] = useState<number>()
   const controller = useRef<AbortController | null>(null)
-  const { pages, scale } = layout(board, prefs, options)
+  const { pages, scale, pixelWidth } = useMemo(() => layout(board, prefs, options), [board, prefs, options])
   const page = pages[index]
-  const total = page?.rows.reduce((n, t) => n + t.ids.length, 0)
+  const total = page?.rows.reduce((n, t) => n + t.ids.length, 0) ?? 0
   function update(patch: Partial<Options>) {
     set({ ...options, ...patch })
     select(0)
@@ -54,13 +56,14 @@ export function ExportDialog({ close }: { close: () => void }) {
       show(missing ? missing + ' missing covers replaced with titles.' : 'PNG ready.')
       if (index < pages.length - 1) select(index + 1)
     } catch {
-      show('Could not create the image. Try a smaller width.')
+      if (!request.signal.aborted)
+        show('Could not create the image. Try more columns, a smaller width or separate parts.')
     } finally {
       progress(undefined)
     }
   }
   return (
-    <Modal title="Export tier list" close={close}>
+    <Modal title="Export tier list" close={close} className="export-dialog">
       <fieldset disabled={done !== undefined}>
         <div className="segments">
           <button aria-pressed={!json} onClick={() => tab(false)}>
@@ -99,6 +102,14 @@ export function ExportDialog({ close }: { close: () => void }) {
         ) : (
           <>
             <div className="settings-content">
+              <div className="png-mode" role="group" aria-label="PNG layout">
+                <button aria-pressed={options.mode === 'single'} onClick={() => update({ mode: 'single' })}>
+                  <RectangleVertical /> Single image
+                </button>
+                <button aria-pressed={options.mode === 'parts'} onClick={() => update({ mode: 'parts' })}>
+                  <Files /> Separate parts
+                </button>
+              </div>
               <div className="setting">
                 Image width
                 <Dropdown
@@ -108,6 +119,14 @@ export function ExportDialog({ close }: { close: () => void }) {
                   onChange={(width) => update({ width })}
                 />
               </div>
+              <Size
+                label="Columns"
+                min={1}
+                max={maxColumns}
+                unit=""
+                value={options.columns}
+                set={(columns) => update({ columns })}
+              />
               <Toggle label="List name" checked={options.heading} toggle={(heading) => update({ heading })} />
               <Toggle
                 label={source ? 'Collection name' : 'AniList username'}
@@ -130,21 +149,35 @@ export function ExportDialog({ close }: { close: () => void }) {
                   <Dropdown
                     label="Download in parts"
                     value={index}
-                    onChange={select}
+                    onChange={(i) => {
+                      select(i)
+                      show('')
+                    }}
                     options={pages.map((_, i) => [i, `Part ${i + 1} of ${pages.length}`] as const)}
                   />
                 </div>
               )}
-              <p>
-                {page
-                  ? options.width +
-                    ' × ' +
-                    Math.ceil(page.height * scale) +
-                    ' px · ' +
-                    total +
-                    ' ranked in this image'
-                  : 'Rank an anime or include empty tiers.'}
-              </p>
+              <div className="png-summary" aria-live="polite">
+                {page ? (
+                  <>
+                    <p>
+                      <b>
+                        {pixelWidth} × {Math.ceil(page.height * scale)} px
+                      </b>{' '}
+                      · {total.toLocaleString()} ranked in this image
+                    </p>
+                    {pixelWidth < options.width && (
+                      <p>
+                        Width reduced to keep the image under 32,768 px tall. Use more columns or separate
+                        parts for higher resolution.
+                      </p>
+                    )}
+                    {options.mode === 'parts' && pages.length === 1 && <p>This layout fits in one part.</p>}
+                  </>
+                ) : (
+                  <p>Rank an item or include empty tiers.</p>
+                )}
+              </div>
               {message && <p role="status">{message}</p>}
             </div>
             <div className="actions">
@@ -157,7 +190,7 @@ export function ExportDialog({ close }: { close: () => void }) {
                 ) : (
                   <>
                     <LoaderCircle className="animate-spin" />
-                    Rendering {done} / {total}
+                    {done === total ? 'Encoding PNG…' : 'Rendering ' + done + ' / ' + total}
                   </>
                 )}
               </button>

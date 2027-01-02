@@ -1,7 +1,23 @@
-import { titleOf, type Collection, type Preferences } from '../ranking/model'
+import { titleOf, type Anime, type Collection, type Preferences, type Tier } from '../ranking/model'
 
 const alphabet = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 const normalize = (value: string) => value.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
+
+function matches(item: Anime, term: string) {
+  return [item.title, item.english, item.native].some((t) => t && normalize(t).includes(term))
+}
+
+export function rankedMatches(tiers: Tier[], anime: Collection['anime'], search: string) {
+  const term = normalize(search.trim())
+  const results: { id: number; tier: Tier; position: number }[] = []
+  if (!term) return results
+  for (const tier of tiers) {
+    tier.ids.forEach((id, i) => {
+      if (matches(anime[id], term)) results.push({ id, tier, position: i + 1 })
+    })
+  }
+  return results
+}
 
 export function order(
   ids: number[],
@@ -11,12 +27,7 @@ export function order(
   shuffled?: Map<number, number>,
 ) {
   const term = normalize(search.trim())
-  const result = term
-    ? ids.filter((id) => {
-        const item = anime[id]
-        return [item.title, item.english, item.native].some((t) => t && normalize(t).includes(term))
-      })
-    : [...ids]
+  const result = term ? ids.filter((id) => matches(anime[id], term)) : [...ids]
   if (shuffled) return result.sort((a, b) => (shuffled.get(a) ?? Infinity) - (shuffled.get(b) ?? Infinity))
   if (sort === 'original') return reverse ? result.reverse() : result
   const direction = reverse ? -1 : 1

@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises'
+import { deflateSync } from 'node:zlib'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 
 const entry = (id: number) => ({
@@ -150,6 +151,10 @@ test('import, overlap, filters, skip and restore, details, refresh and restart',
   await page.getByLabel('Refresh collection').click()
   await expect(page.getByText(/Collection refreshed/)).toBeVisible()
   await expect(page.locator('.removed')).toHaveCount(1)
+  await button(page, 'Find ranked').click()
+  await page.getByLabel('Search ranked').fill('作品1')
+  await expect(page.locator('.ranked-match .removed')).toHaveCount(1)
+  await button(page, 'Close ranked search').click()
   await page.getByLabel('Refresh collection').click()
   await expect(page.getByText(/could not return/)).toBeVisible()
   await expect(page.getByText('Saved locally')).toBeVisible()
@@ -159,6 +164,64 @@ test('import, overlap, filters, skip and restore, details, refresh and restart',
   await expect(genres.locator('li')).toHaveText(['Action', 'Adventure', 'Sci-Fi', 'Slice of Life'])
   await page.getByText('Return to collection').click()
   await expect(posters(page)).toHaveCount(0)
+})
+
+test('ranked search finds offscreen posters in board order and keeps the collection independent', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1152, height: 610 })
+  await start(page)
+  await chooseTier(page, 'F')
+  await chooseTier(page, 'A')
+  await chooseTier(page, 'F')
+  const collection = page.getByLabel('Search anime')
+  const search = page.getByLabel('Search ranked')
+  const result = page.locator('.ranked-result')
+  const highlighted = page.locator('.ranked-match .cover-button')
+  await collection.fill('作品3')
+  await button(page, 'View 1 ranked match').click()
+  await expect(search).toBeFocused()
+  await expect(search).toHaveValue('作品3')
+  await expect(result).toContainText('F #2')
+  await expect(highlighted).toHaveAttribute('aria-label', 'Anime 3')
+  await expect(highlighted).toBeInViewport({ ratio: 0.95 })
+  await collection.fill('english 7')
+  await expect(page.locator('.card-body').first()).toHaveAttribute('aria-label', 'Anime 7')
+  await search.fill(' ENGLISH ')
+  await expect(result).toContainText('1 / 3')
+  await expect(highlighted).toHaveAttribute('aria-label', 'Anime 2')
+  await highlighted.click()
+  await page.locator('dialog').getByRole('button', { name: 'F', exact: true }).click()
+  await expect(result).toContainText('F #3')
+  await expect(highlighted).toHaveAttribute('aria-label', 'Anime 2')
+  await button(page, 'Undo').click()
+  await expect(result).toContainText('A #1')
+  await button(page, 'Previous match').click()
+  await expect(highlighted).toHaveAttribute('aria-label', 'Anime 3')
+  await button(page, 'Next match').click()
+  await expect(highlighted).toHaveAttribute('aria-label', 'Anime 2')
+  await search.press('Enter')
+  await expect(highlighted).toHaveAttribute('aria-label', 'Anime 1')
+  await expect(result).toContainText('F #1')
+  expect(await names(posters(page, 'F'))).toEqual(['Anime 1', 'Anime 3'])
+  await highlighted.click()
+  await page.locator('dialog').getByRole('button', { name: 'S', exact: true }).click()
+  await expect(result).toContainText('S #1')
+  await expect(highlighted).toHaveAttribute('aria-label', 'Anime 1')
+  await button(page, 'Undo').click()
+  await expect(result).toContainText('F #1')
+  await search.fill('Anime 7')
+  await expect(result).toHaveText('No matches')
+  await expect(highlighted).toHaveCount(0)
+  await search.press('Escape')
+  await expect(search).toHaveCount(0)
+  await expect(collection).toHaveValue('english 7')
+  await button(page, 'Hide collection').click()
+  await button(page, 'Find ranked').click()
+  await search.fill('Anime 3')
+  await expect(result).toContainText('F #2')
+  await button(page, 'Close ranked search').click()
+  await expect(highlighted).toHaveCount(0)
 })
 
 test('pointer ranking, insertion, cancellation, row dragging and returning', async ({ page }) => {
@@ -507,6 +570,67 @@ test('Phase 2 export PNG, restore downloaded JSON as a new list and reject inval
   await expect(page.locator('.poster')).toHaveCount(2)
 })
 
+test('PNG export uses the chosen columns and combines multiple parts into one decodable image', async ({
+  page,
+}) => {
+  const media = Array.from({ length: 9 }, (_, i) => {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="60"><rect width="40" height="60" fill="rgb(${20 * (i + 1)},80,120)"/></svg>`
+    return {
+      id: i + 1,
+      title: { romaji: 'Title ' + (i + 1) },
+      coverImage: { large: 'data:image/svg+xml,' + encodeURIComponent(svg) },
+    }
+  })
+  await page.route('https://graphql.anilist.co/', (route) =>
+    route.fulfill({ json: { data: { Page: { media, pageInfo: { hasNextPage: false } } } } }),
+  )
+  await page.goto('/')
+  await button(page, 'Top Lists').click()
+  await button(page, 'Load top 100').click()
+  for (let i = 0; i < 9; i++) await chooseTier(page, i < 8 ? 'S' : 'A')
+  await button(page, 'Export').click()
+  await expect(button(page, 'Single image')).toHaveAttribute('aria-pressed', 'true')
+  await page.getByLabel('Include empty tiers').uncheck()
+  const field = page.getByRole('textbox', { name: 'Columns' })
+  await field.click()
+  await page.keyboard.type('2')
+  await field.press('Enter')
+  await expect(page.getByRole('slider', { name: 'Columns' })).toHaveValue('2')
+  await button(page, 'Separate parts').click()
+  await expect(button(page, 'Download in parts')).toHaveText('Part 1 of 2')
+  const first = page.waitForEvent('download')
+  await button(page, 'Download PNG · Part 1').click()
+  expect((await first).suggestedFilename()).toMatch(/-1\.png$/)
+  await expect(button(page, 'Download in parts')).toHaveText('Part 2 of 2')
+  await button(page, 'Single image').click()
+  await expect(page.locator('.png-summary')).toContainText('9 ranked')
+  await expect(button(page, 'Download in parts')).toHaveCount(0)
+  const file = page.waitForEvent('download')
+  await button(page, 'Download PNG').click()
+  const png = await file
+  expect(png.suggestedFilename()).toBe('Top 9 Anime · Highest rated.png')
+  const bytes = await readFile(await png.path())
+  const width = bytes.readUInt32BE(16)
+  const height = bytes.readUInt32BE(20)
+  expect(width).toBe(2560)
+  expect(width * height).toBeGreaterThan(15000000)
+  await expect(page.locator('.png-summary')).toContainText(width + ' × ' + height + ' px')
+  const pixels = await page.evaluate(async (data) => {
+    const img = new Image()
+    img.src = 'data:image/png;base64,' + data
+    await img.decode()
+    const ctx = document.createElement('canvas').getContext('2d')!
+    function red(x: number, y: number) {
+      ctx.drawImage(img, x, y, 1, 1, 0, 0, 1, 1)
+      return ctx.getImageData(0, 0, 1, 1).data[0]
+    }
+    // Four lines of two posters followed by the first poster of the second tier.
+    return [500, 2000, 3650, 5500].flatMap((y) => [red(800, y), red(2000, y)]).concat(red(800, 7800))
+  }, bytes.toString('base64'))
+  expect(pixels).toEqual([20, 40, 60, 80, 100, 120, 140, 160, 180])
+  await expect(page.locator('dialog [role=status]')).toHaveText('PNG ready.')
+})
+
 test('settings accept exact sizes and restore only the selected tab', async ({ page }) => {
   await start(page)
   await button(page, 'Settings').click()
@@ -681,7 +805,11 @@ test('Phase 3 independent manga, character and anime rankings, cast deduplicatio
   await expect(page.locator('.card-body').first()).toContainText('Book 1')
   await expect(page.locator('.card-body').first()).toContainText('12 ch')
   await chooseTier(page, 'B')
+  await button(page, 'Find ranked').click()
+  await page.getByLabel('Search ranked').fill('book 1')
+  await expect(page.locator('.ranked-result')).toContainText('B #1')
   await create('Characters')
+  await expect(page.getByLabel('Search ranked')).toHaveCount(0)
   await button(page, 'Add characters').click()
   await button(page, 'Load cast').click()
   await button(page, 'Add selected (2)').click()
@@ -692,6 +820,10 @@ test('Phase 3 independent manga, character and anime rankings, cast deduplicatio
   await expect(page.locator('.tabs')).toContainText('Unranked 2')
   await expect(page.locator('.card-body').first()).not.toContainText('Hidden biography')
   await chooseTier(page, 'A')
+  await button(page, 'Find ranked').click()
+  await page.getByLabel('Search ranked').fill('person')
+  await expect(page.locator('.ranked-result')).toContainText('A #1')
+  await button(page, 'Close ranked search').click()
   await button(page, 'Ranking statistics').click()
   await expect(page.getByRole('dialog')).toContainText('1 of 2 ranked')
   await button(page, 'Close').click()
@@ -704,6 +836,41 @@ test('Phase 3 independent manga, character and anime rankings, cast deduplicatio
   await button(page, 'Tier library').click()
   await page.locator('.library').getByText('My tier list').click()
   await expect(posters(page)).toHaveAttribute('aria-label', 'Anime 1')
+})
+
+test('portable links automatically load titles and covers past 50 across tiers', async ({ page }) => {
+  const ids = Array.from({ length: 113 }, (_, i) => 113 - i)
+  const share = {
+    name: 'Watchlist',
+    kind: 'anime',
+    tiers: [
+      { name: 'S', color: '#ff7d88', ids: ids.slice(0, 61) },
+      { name: 'A', color: '#ffad6f', ids: ids.slice(61) },
+    ],
+  }
+  const batches: number[][] = []
+  await page.route('https://graphql.anilist.co/**', (route) => {
+    const group: number[] = route.request().postDataJSON().variables.ids
+    batches.push(group)
+    const media = group.toReversed().map((id) => ({
+      id,
+      title: { romaji: 'Anime ' + id },
+      coverImage: { large: './mark.svg?id=' + id },
+    }))
+    return route.fulfill({ json: { data: { Page: { media } } } })
+  })
+  await page.goto('/#view=' + deflateSync(JSON.stringify(share)).toString('base64url'))
+  const cards = page.locator('.shared-poster')
+  await expect(cards).toHaveCount(113)
+  await expect(cards.nth(50)).toHaveAttribute('href', 'https://anilist.co/anime/63')
+  await expect(cards.nth(50)).toContainText('51. Anime 63')
+  await expect(cards.last()).toContainText('52. Anime 1')
+  await cards.last().scrollIntoViewIfNeeded()
+  const image = cards.last().locator('img')
+  await expect(image).toHaveAttribute('src', './mark.svg?id=1')
+  await expect.poll(() => image.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0)
+  expect(batches.map((group) => group.length)).toEqual([50, 50, 13])
+  expect(batches.flat()).toEqual(ids)
 })
 
 test('Phase 3 opens an immutable snapshot and compares against a local list without changing it', async ({

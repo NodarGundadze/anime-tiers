@@ -1,5 +1,43 @@
 import { expect, test, type Page } from '@playwright/test'
 
+test('a cloud share retries the interrupted group and keeps loading later posters', async ({ page }) => {
+  const ids = Array.from({ length: 101 }, (_, i) => i + 1)
+  await page.route('https://tierstest.supabase.co/**', (route) => {
+    expect(route.request().postDataJSON().op).toBe('view')
+    return route.fulfill({
+      json: {
+        name: 'Favorite cast',
+        kind: 'character',
+        tiers: [{ name: 'A', color: '#ffad6f', ids }],
+      },
+    })
+  })
+  const starts: number[] = []
+  await page.route('https://graphql.anilist.co/**', (route) => {
+    const group: number[] = route.request().postDataJSON().variables.ids
+    starts.push(group[0])
+    if (starts.length === 2) return route.fulfill({ status: 503 })
+    const characters = group
+      .filter((id) => id !== 4)
+      .map((id) => ({
+        id,
+        name: { full: 'Person ' + id },
+        image: { large: './mark.svg' },
+      }))
+    return route.fulfill({ json: { data: { Page: { characters } } } })
+  })
+  await page.goto('/#share=sample')
+  const cards = page.locator('.shared-poster')
+  await expect(page.getByRole('alert')).toContainText('Could not finish loading')
+  await expect(cards.first()).toContainText('Person 1')
+  await page.getByRole('button', { name: 'Retry' }).click()
+  await expect(cards.last()).toContainText('101. Person 101')
+  await expect(cards.nth(50)).toContainText('51. Person 51')
+  await expect(cards.nth(3)).toHaveAttribute('href', 'https://anilist.co/character/4')
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  expect(starts).toEqual([1, 51, 51, 101])
+})
+
 test('standalone imports stay local even when a profile has sync enabled', async ({ page }) => {
   const cloudOps: string[] = []
   await page.addInitScript(() =>

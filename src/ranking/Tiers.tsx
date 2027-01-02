@@ -169,12 +169,14 @@ const Poster = memo(function Poster({
 
 const Row = memo(function Row({
   row,
+  match,
   open,
   edit,
   marker,
   first,
 }: {
   row: Tier
+  match?: number
   open: Open
   edit: (key: string) => void
   marker?: Preview
@@ -214,13 +216,15 @@ const Row = memo(function Row({
               row={row}
               open={open}
               marker={
-                movingRow
-                  ? ''
-                  : slot === index
-                    ? 'slot-start'
-                    : slot === row.ids.length && index === slot - 1
-                      ? 'slot-end'
-                      : ''
+                id === match && !marker
+                  ? 'ranked-match'
+                  : movingRow
+                    ? ''
+                    : slot === index
+                      ? 'slot-start'
+                      : slot === row.ids.length && index === slot - 1
+                        ? 'slot-end'
+                        : ''
               }
             />
           ))}
@@ -255,7 +259,17 @@ const Row = memo(function Row({
   )
 })
 
-export function Tiers({ open, edit, drag }: { open: Open; edit: (key: string) => void; drag?: Preview }) {
+export function Tiers({
+  open,
+  edit,
+  drag,
+  match,
+}: {
+  open: Open
+  edit: (key: string) => void
+  drag?: Preview
+  match?: number
+}) {
   const tiers = useApp((s) => s.board!.tiers)
   const { poster, height, label, gap, background } = useApp((s) => s.prefs)
   const empty = tiers.every((t) => !t.ids.length)
@@ -278,6 +292,7 @@ export function Tiers({ open, edit, drag }: { open: Open; edit: (key: string) =>
         <Row
           key={row.key}
           row={row}
+          match={match !== undefined && row.ids.includes(match) ? match : undefined}
           open={open}
           edit={edit}
           marker={drag?.target?.key === row.key ? drag : undefined}

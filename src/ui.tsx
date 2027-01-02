@@ -91,7 +91,7 @@ export function Help({ compact = false }: { compact?: boolean }) {
               <b>Rank your collection</b>
               <p>
                 Drag a card into a tier, or open it and choose a tier. Skip undecided titles and find them in
-                Skipped.
+                Skipped. Use Find ranked above the board to locate a poster and see its tier and position.
               </p>
             </div>
             <Hash />
