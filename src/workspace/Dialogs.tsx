@@ -61,7 +61,7 @@ export function TierDialog({ row, close }: { row?: Tier } & Close) {
       <Confirm
         close={close}
         title={remove ? 'Delete tier' : 'Clear tier'}
-        message={`${remove ? 'Delete' : 'Clear'} “${row.name}”? This returns all ${row.ids.length} ranked anime to the collection. Only titles in your selected lists will appear.`}
+        message={`${remove ? 'Delete' : 'Clear'} “${row.name}”? This returns all ${row.ids.length} ranked items to the collection. Only items in your selected lists will appear.`}
         action={() =>
           changeBoard((b) => ({
             ...b,

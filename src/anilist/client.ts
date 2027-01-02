@@ -1,8 +1,8 @@
 import { z } from 'zod/mini'
 import type { Anime, Collection, List } from '../ranking/model'
 
-const query = `query ImportAnime($name: String, $id: Int, $chunk: Int!) {
-  MediaListCollection(userName: $name, userId: $id, type: ANIME, chunk: $chunk, perChunk: 500) {
+const query = (manga: boolean) => `query ImportMedia($name: String, $id: Int, $chunk: Int!) {
+  MediaListCollection(userName: $name, userId: $id, type: ${manga ? 'MANGA' : 'ANIME'}, chunk: $chunk, perChunk: 200) {
     hasNextChunk
     user { id name avatar { large } mediaListOptions { scoreFormat } }
     lists {
@@ -13,7 +13,7 @@ const query = `query ImportAnime($name: String, $id: Int, $chunk: Int!) {
           title { romaji english native }
           coverImage { large extraLarge }
           popularity trailer { site id }
-          description(asHtml: false) episodes startDate { year month day }
+          description(asHtml: false) ${manga ? 'episodes: chapters' : 'episodes'} startDate { year month day }
         }
       }
     }
@@ -64,7 +64,7 @@ const statuses: Record<string, string> = {
   REPEATING: 'Rewatching',
 }
 
-function description(value?: string | null) {
+export function description(value?: string | null) {
   if (!value) return ''
   const clean = value
     .replace(/<br\s*\/?\s*>/gi, '\n')
@@ -92,12 +92,11 @@ export function formatScore(score?: number | null, format?: string | null): stri
 }
 
 let blockedUntil = 0
-async function fetchPage(profile: string | number, chunk: number, signal?: AbortSignal) {
+export async function requestGraph(query: string, variables: Record<string, unknown>, signal?: AbortSignal) {
   if (blockedUntil > Date.now())
     throw new Error(
       `AniList is rate limiting requests. Try again in ${Math.ceil((blockedUntil - Date.now()) / 1000)}s.`,
     )
-  const variables = typeof profile === 'number' ? { id: profile, chunk } : { name: profile, chunk }
   let response: Response
   try {
     response = await fetch('https://graphql.anilist.co', {
@@ -110,6 +109,7 @@ async function fetchPage(profile: string | number, chunk: number, signal?: Abort
     throw new Error('Could not reach AniList. Check your connection and try again.')
   }
   const data = await response.json().catch(() => null)
+  if (!data && response.ok) throw Error('The AniList response was interrupted. Please retry.')
   const status = data?.errors?.[0]?.status ?? response.status
   if (status === 429) {
     const wait = Math.max(1, Number(response.headers.get('Retry-After')) || 60)
@@ -120,7 +120,13 @@ async function fetchPage(profile: string | number, chunk: number, signal?: Abort
     throw new Error('Profile not found or private. Check the username and list visibility.')
   if (!response.ok || data?.errors?.length)
     throw new Error('AniList could not return the collection right now. Please try again later.')
-  const page = resultSchema.safeParse(data?.data?.MediaListCollection)
+  return data?.data
+}
+
+async function fetchPage(profile: string | number, chunk: number, manga: boolean, signal?: AbortSignal) {
+  const variables = typeof profile === 'number' ? { id: profile, chunk } : { name: profile, chunk }
+  const data = await requestGraph(query(manga), variables, signal)
+  const page = resultSchema.safeParse(data?.MediaListCollection)
   if (!page.success) throw new Error('AniList returned an incomplete collection. Try refreshing later.')
   return page.data
 }
@@ -129,19 +135,23 @@ export async function importCollection(
   profile: string | number,
   signal?: AbortSignal,
   progress?: (count: number) => void,
+  manga = false,
 ): Promise<Collection> {
   const anime: Record<number, Anime> = {}
   const groups = new Map<string, List>()
   let chunk = 1
   let owner: number | undefined
   while (true) {
-    const { user, lists, hasNextChunk } = await fetchPage(profile, chunk++, signal)
+    const { user, lists, hasNextChunk } = await fetchPage(profile, chunk++, manga, signal)
     if (owner !== undefined && user.id !== owner)
       throw new Error('Profile changed during import. Please try again.')
     owner = user.id
     for (const group of lists) {
       const custom = !!group.isCustomList
-      const name = custom ? group.name : (statuses[group.status ?? ''] ?? group.name)
+      const status = manga
+        ? ({ CURRENT: 'Reading', REPEATING: 'Rereading' } as Record<string, string>)[group.status ?? '']
+        : undefined
+      const name = custom ? group.name : (status ?? statuses[group.status ?? ''] ?? group.name)
       if (!name) continue
       const key = custom ? 'custom:' + name : group.status || name
       const list = groups.get(key) ?? { key, name, custom, ids: [] as number[] }
@@ -151,6 +161,7 @@ export async function importCollection(
         const title = media?.title
         anime[id] = {
           id,
+          kind: manga ? 'manga' : 'anime',
           title: title?.romaji || title?.english || title?.native || 'Anime #' + id,
           native: title?.native || '',
           popularity: media?.popularity ?? undefined,
@@ -180,6 +191,7 @@ export async function importCollection(
       for (const list of lists) list.ids = [...new Set(list.ids)]
       return {
         userId: user.id,
+        kind: manga ? 'manga' : 'anime',
         name: user.name,
         avatar: user.avatar?.large || '',
         fetchedAt: Date.now(),
@@ -189,7 +201,7 @@ export async function importCollection(
         capped: count >= 11000,
       }
     }
-    if (!lists.length || chunk > 30)
+    if (!lists.length || chunk > 60)
       throw new Error('AniList did not finish returning this collection. Please retry.')
     profile = user.id
     progress?.(count)

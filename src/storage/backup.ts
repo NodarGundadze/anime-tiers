@@ -1,3 +1,5 @@
+import { kind, sources } from '../cloud/schema'
+import { ensureItems } from '../anilist/catalog'
 import { z } from 'zod/mini'
 import type { Board, Collection } from '../ranking/model'
 
@@ -7,6 +9,8 @@ const schema = z.object({
   format: z.literal('anime-tiers'),
   version: z.literal(1),
   userId: id,
+  kind: z.optional(kind),
+  sources: z.optional(sources),
   name: label(60),
   included: z.array(label(256)),
   skipped: z.array(id),
@@ -27,6 +31,8 @@ export function backup(board: Board, profile: Collection) {
   const { name, userId, included, skipped, tiers } = board
   return JSON.stringify(
     {
+      kind: board.kind,
+      sources: board.sources,
       format: 'anime-tiers',
       version: 1,
       userId,
@@ -56,23 +62,10 @@ export function restoreBackup(text: string, profile: Collection) {
   const ids = tiers.flatMap((t) => t.ids)
   if (new Set([...ids, ...skipped]).size !== ids.length + skipped.length)
     throw new Error('A title appears more than once in this backup.')
-  const anime = { ...profile.anime }
   const fallback = new Map(titles.map((t) => [t.id, t.title]))
-  for (const id of ids) {
-    if (!anime[id])
-      anime[id] = {
-        id,
-        title: fallback.get(id) || 'Anime #' + id,
-        english: '',
-        cover: '',
-        description: '',
-        year: null,
-        episodes: null,
-        score: '',
-        unavailable: true,
-      }
-  }
   const board: Board = {
+    kind: result.data.kind ?? 'anime',
+    sources: result.data.kind && result.data.kind !== 'anime' ? result.data.sources : undefined,
     id: crypto.randomUUID(),
     name,
     userId,
@@ -81,7 +74,7 @@ export function restoreBackup(text: string, profile: Collection) {
     skipped,
     tiers: tiers.map((t) => ({ ...t, key: crypto.randomUUID() })),
   }
-  return { board, collection: { ...profile, anime } }
+  return { board, collection: ensureItems(profile, [board], fallback) }
 }
 
 export function uniqueName(name: string, lists: Board[]) {

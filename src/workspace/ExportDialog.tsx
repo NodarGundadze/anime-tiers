@@ -8,7 +8,7 @@ import { Toggle } from './Dialogs'
 import { ImportBackup } from './Library'
 
 export function ExportDialog({ close }: { close: () => void }) {
-  const profile = useApp((s) => s.collection!)
+  const profile = useApp((s) => s.active!)
   const prefs = useApp((s) => s.prefs)
   const board = useApp((s) => s.board!)
   const [options, set] = useState<Options>({

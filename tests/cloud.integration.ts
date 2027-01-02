@@ -1,0 +1,124 @@
+import { expect, test, type Page } from '@playwright/test'
+
+test('local import stays available until sign-in is configured', async ({ page, baseURL }) => {
+  let enabled = false
+  await page.route('https://tierstest.supabase.co/**', (route) => {
+    expect(route.request().postDataJSON().op).toBe('config')
+    return enabled
+      ? route.fulfill({ json: { clientId: '123', redirect: baseURL + '/' } })
+      : route.fulfill({ status: 503 })
+  })
+  const offline = page.waitForResponse(
+    (r) => r.url().startsWith('https://tierstest.supabase.co/') && r.status() === 503,
+  )
+  await page.goto('/')
+  await offline
+  await expect(page.getByLabel('AniList username')).toBeEditable()
+  const login = page.getByRole('button', { name: 'Sign in with AniList' })
+  await expect(login).toHaveCount(0)
+  enabled = true
+  await page.reload()
+  await expect(login).toBeVisible()
+})
+
+test('two independent browsers sync, detect conflicting edits, restore and handle sign-out', async ({
+  browser,
+  baseURL,
+}) => {
+  const first = await browser.newPage({ baseURL })
+  const second = await browser.newPage({ baseURL })
+  let remote: { revision: number; library?: unknown } = { revision: 0 }
+  let writes = 0
+  const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+  async function signIn(page: Page) {
+    await page.route('https://graphql.anilist.co/**', (route) =>
+      route.fulfill({
+        json: {
+          data: {
+            MediaListCollection: {
+              user: { id: 7, name: 'tester' },
+              hasNextChunk: false,
+              lists: [
+                {
+                  status: 'CURRENT',
+                  entries: [1, 2, 3].map((mediaId) => ({
+                    mediaId,
+                    media: { title: { romaji: 'Title ' + mediaId } },
+                  })),
+                },
+              ],
+            },
+          },
+        },
+      }),
+    )
+    await page.route('https://anilist.co/api/v2/oauth/authorize**', async (route) => {
+      const params = new URL(route.request().url()).searchParams
+      await route.fulfill({
+        status: 302,
+        headers: { location: baseURL + '/?code=approved&state=' + params.get('state') },
+      })
+    })
+    await page.route('https://tierstest.supabase.co/**', async (route) => {
+      const { op, payload } = route.request().postDataJSON()
+      if (op === 'config') return route.fulfill({ json: { clientId: '123', redirect: baseURL + '/' } })
+      if (op === 'login') return route.fulfill({ json: { id: 7, name: 'tester', ticket: 'test-session' } })
+      expect(route.request().headers()['x-session']).toBe('test-session')
+      if (op === 'write') {
+        if (payload.revision !== remote.revision) return route.fulfill({ status: 409 })
+        remote = { library: payload.library, revision: remote.revision + 1 }
+        writes++
+      }
+      return route.fulfill({ json: remote })
+    })
+    await page.goto('/')
+    await page.getByLabel('AniList username').fill('tester')
+    await button(page, 'Import collection').click()
+    await button(page, 'Start ranking').click()
+    await button(page, 'Cloud sync').click()
+    await button(page, 'Sign in with AniList').click()
+    await expect(page.getByText('Signed in as tester')).toBeVisible()
+    await button(page, 'Enable sync').click()
+  }
+  await signIn(first)
+  await expect(button(first, 'Sync now')).toBeEnabled()
+  await button(first, 'Close').click()
+  await first.locator('.card-body').first().click()
+  await first.locator('dialog .choices button').first().click()
+  await expect.poll(() => writes, { timeout: 9000 }).toBe(2)
+  expect(JSON.stringify(remote)).not.toContain('Title 1')
+  await signIn(second)
+  await button(second, 'Replace local library with cloud copy').click()
+  await expect(second.locator('.poster')).toHaveCount(1)
+  await button(second, 'Close').click()
+  await second.locator('.card-body').first().click()
+  await second.locator('dialog .choices button').first().click()
+  await expect.poll(() => writes, { timeout: 9000 }).toBe(3)
+  await first.locator('.card-body').first().click()
+  await first.locator('dialog .choices button').last().click()
+  await expect(button(first, 'Keep both and pause sync')).toBeVisible({ timeout: 9000 })
+  expect(writes).toBe(3)
+  remote = { ...remote, revision: remote.revision + 1 }
+  await button(first, 'Replace local library with cloud copy').click()
+  await expect(first.getByRole('alert')).toContainText('changed again')
+  await expect(first.locator('.tier-row').last().locator('.poster')).toHaveCount(1)
+  expect(writes).toBe(3)
+  await button(first, 'Replace local library with cloud copy').click()
+  await expect(first.locator('.tier-row').first().locator('.poster')).toHaveCount(2)
+  await button(first, 'Sign out and keep local lists').click()
+  await expect(button(first, 'Sign in with AniList')).toBeVisible()
+  await first.close()
+  await second.close()
+})
+
+test('an unmatched OAuth callback stays rejected and shows the error', async ({ page }) => {
+  let requests = 0
+  await page.route('https://tierstest.supabase.co/**', (route) => {
+    requests++
+    return route.abort()
+  })
+  await page.goto('/?code=unrequested&state=bad')
+  await expect(page.getByRole('alert')).toContainText('Sign in again')
+  expect(new URL(page.url()).search).toBe('')
+  expect(requests).toBe(0)
+})

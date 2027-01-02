@@ -1,4 +1,10 @@
 import { useEffect, useMemo, useState, type PointerEvent } from 'react'
+import { Statistics } from './Statistics'
+import { Cast } from '../collection/Cast'
+import { CloudButton } from '../cloud/Cloud'
+import { ShareDialog } from '../cloud/Sharing'
+import { lookup } from '../anilist/catalog'
+import { Library as LibraryIcon, BarChart3, Share2 } from 'lucide-react'
 import { Library } from './Library'
 import { ExportDialog } from './ExportDialog'
 import {
@@ -15,7 +21,7 @@ import {
   RotateCcw,
   Settings as Gear,
 } from 'lucide-react'
-import { travel, changeBoard, notify, preferences, refreshBoard, useApp } from '../store'
+import { restoreItems, travel, changeBoard, notify, preferences, refreshBoard, useApp } from '../store'
 import { importCollection } from '../anilist/client'
 import { ListPicker, SwitchProfile } from '../anilist/Import'
 import { AnimeInfo, CollectionPanel } from '../collection/Collection'
@@ -54,6 +60,7 @@ function SaveStatus() {
 function useWidth(swapped: boolean) {
   const pref = useApp((s) => s.prefs.width)
   const [value, resize] = useState(pref)
+  useEffect(() => resize(pref), [pref])
   const [screen, setScreen] = useState(innerWidth)
   useEffect(() => {
     const listener = () => setScreen(innerWidth)
@@ -100,7 +107,7 @@ function useWidth(swapped: boolean) {
 }
 
 export function Workspace() {
-  const profile = useApp((s) => s.collection!)
+  const profile = useApp((s) => s.active!)
   const board = useApp((s) => s.board!)
   const prefs = useApp((s) => s.prefs)
   const undo = useApp((s) => s.past.length > 0)
@@ -132,7 +139,7 @@ export function Workspace() {
     }
   }, [])
   const [modal, setModal] = useState<
-    'lists' | 'settings' | 'profile' | 'reset' | 'add' | 'library' | 'export'
+    'lists' | 'settings' | 'profile' | 'reset' | 'add' | 'library' | 'export' | 'share' | 'stats' | 'cast'
   >()
   const [info, open] = useState<number>()
   const [editing, edit] = useState<string>()
@@ -146,12 +153,54 @@ export function Workspace() {
     open(undefined)
   }
   const lists = () => setModal('lists')
+  // Only hydrate the current board. Defer larger libraries to explicit refreshes.
+  useEffect(() => {
+    if (board.kind !== 'character' && board.kind !== 'manga') return
+    const controller = new AbortController()
+    const missing = [
+      ...new Set([...board.tiers.flatMap((t) => t.ids), ...(board.sources?.flatMap((s) => s.ids) ?? [])]),
+    ]
+      .filter((id) => profile.anime[id]?.unavailable)
+      .slice(0, 50)
+    async function restore() {
+      try {
+        if (board.kind === 'manga' && !profile.fetchedAt)
+          refreshBoard(await importCollection(profile.userId, controller.signal, undefined, true))
+        if (missing.length) {
+          const items = await lookup(board.kind!, missing, controller.signal)
+          if (!controller.signal.aborted) restoreItems(profile.userId, items)
+        }
+      } catch {
+        if (!controller.signal.aborted) notify('Some artwork is unavailable. Refresh to try again.')
+      }
+    }
+    void restore()
+    return () => controller.abort()
+  }, [board.id])
   async function refresh() {
     setBusy(true)
     try {
-      const next = await importCollection(profile.userId)
+      if (board.kind === 'character') {
+        const ids = Object.values(profile.anime)
+          .filter((a) => a.unavailable)
+          .slice(0, 50)
+          .map((a) => a.id)
+        if (ids.length)
+          restoreItems(profile.userId, await lookup('character', ids, AbortSignal.timeout(20000)))
+        else setModal('cast')
+        return
+      }
+      const next = await importCollection(profile.userId, undefined, undefined, board.kind === 'manga')
       refreshBoard(next)
-      notify(`Collection refreshed · ${next.count} anime`)
+      if (board.kind === 'manga') {
+        const missing = Object.values(profile.anime)
+          .filter((a) => a.unavailable && !next.anime[a.id])
+          .slice(0, 50)
+          .map((a) => a.id)
+        if (missing.length)
+          restoreItems(profile.userId, await lookup('manga', missing, AbortSignal.timeout(20000)))
+      }
+      notify(`Collection refreshed · ${next.count} ${board.kind === 'manga' ? 'manga' : 'anime'}`)
     } catch (e) {
       notify(e instanceof Error ? e.message : 'Unable to refresh. Your saved collection is unchanged.')
     } finally {
@@ -163,6 +212,14 @@ export function Workspace() {
       <header className="topbar flex items-center">
         <Brand />
         <div className="history flex gap-1">
+          <button
+            className="icon"
+            aria-label="Tier library"
+            title="Tier library"
+            onClick={() => setModal('library')}
+          >
+            <LibraryIcon />
+          </button>
           <button
             className="icon"
             disabled={!undo}
@@ -192,6 +249,15 @@ export function Workspace() {
         </div>
         <div className="ml-auto flex items-center gap-2">
           <SaveStatus />
+          <CloudButton />
+          <button
+            className="icon"
+            title="Share tier list"
+            aria-label="Share tier list"
+            onClick={() => setModal('share')}
+          >
+            <Share2 />
+          </button>
           <button className="primary export" onClick={() => setModal('export')}>
             <Download />
             Export
@@ -233,6 +299,7 @@ export function Workspace() {
               queue={queue}
               open={open}
               lists={lists}
+              cast={() => setModal('cast')}
               busy={busy}
               refresh={refresh}
               returning={
@@ -263,7 +330,15 @@ export function Workspace() {
                     <div style={{ width: percent + '%' }} />
                   </div>
                 </div>
-                <button className="secondary add-tier ml-auto" onClick={() => setModal('add')}>
+                <button
+                  className="icon ml-auto"
+                  title="Ranking statistics"
+                  aria-label="Ranking statistics"
+                  onClick={() => setModal('stats')}
+                >
+                  <BarChart3 />
+                </button>
+                <button className="secondary add-tier" onClick={() => setModal('add')}>
                   <Plus />
                   Add tier
                 </button>
@@ -289,6 +364,9 @@ export function Workspace() {
           </div>
         )}
       </RankingDrag>
+      {modal === 'share' && <ShareDialog close={close} />}
+      {modal === 'stats' && <Statistics close={close} />}
+      {modal === 'cast' && <Cast close={close} />}
       {modal === 'library' && <Library close={close} />}
       {modal === 'export' && <ExportDialog close={close} />}
       {modal === 'settings' && <Settings {...{ width, minimum, resize, close, lists, fullscreen }} />}
@@ -308,7 +386,7 @@ export function Workspace() {
         <Confirm
           title="Reset rankings"
           close={close}
-          message="Return all ranked and skipped anime to your collection? Your custom tier names, colors and order will stay in place."
+          message="Return all ranked and skipped items to your collection? Your custom tier names, colors and order will stay in place."
           action={() =>
             changeBoard((b) => ({ ...b, tiers: b.tiers.map((t) => ({ ...t, ids: [] })), skipped: [] }))
           }

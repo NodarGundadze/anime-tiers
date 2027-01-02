@@ -1,4 +1,9 @@
+export const mediaNames = { anime: 'Anime', manga: 'Manga', character: 'Characters' }
+export type Kind = keyof typeof mediaNames
 export type Anime = {
+  kind?: Kind
+  role?: string
+  appearances?: string[]
   id: number
   title: string
   native?: string
@@ -17,6 +22,9 @@ export type Anime = {
 }
 export type List = { key: string; name: string; ids: number[]; custom: boolean }
 export type Collection = {
+  manga?: Collection
+  characters?: Record<number, Anime>
+  kind?: Kind
   userId: number
   name: string
   avatar: string
@@ -28,6 +36,8 @@ export type Collection = {
 }
 export type Tier = { height?: number; key: string; name: string; color: string; ids: number[] }
 export type Board = {
+  kind?: Kind
+  sources?: List[]
   id: string
   name: string
   userId: number
@@ -143,8 +153,10 @@ export function mergeRefresh(previous: Collection, current: Collection, board: B
   if (previous.userId !== current.userId || current.userId !== board.userId)
     throw new Error('This profile changed. Your saved collection was kept.')
   const anime = { ...current.anime }
-  for (const id of [board, ...others].flatMap((b) => b.tiers.flatMap((t) => t.ids))) {
+  for (const id of [board, ...others]
+    .filter((b) => (b.kind ?? 'anime') === (current.kind ?? 'anime'))
+    .flatMap((b) => b.tiers.flatMap((t) => t.ids))) {
     if (!anime[id] && previous.anime[id]) anime[id] = { ...previous.anime[id], unavailable: true }
   }
-  return { ...current, anime }
+  return { ...current, anime, manga: previous.manga, characters: previous.characters }
 }

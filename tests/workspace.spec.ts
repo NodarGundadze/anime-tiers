@@ -17,7 +17,36 @@ const entry = (id: number) => ({
 async function mock(page: Page, count = 40) {
   let version = 0
   await page.route('https://graphql.anilist.co/', (route) => {
-    const { variables } = route.request().postDataJSON()
+    const { variables, query } = route.request().postDataJSON()
+    const characters = [1, 2].map((id) => ({
+      id,
+      name: { full: 'Person ' + id },
+      description: 'Hidden biography',
+    }))
+    if (query.includes('query Cast'))
+      return route.fulfill({
+        json: {
+          data: { Media: { characters: { edges: characters.map((node) => ({ node, role: 'MAIN' })) } } },
+        },
+      })
+    if (query.includes('query Characters')) return route.fulfill({ json: { data: { Page: { characters } } } })
+    if (query.includes('type: MANGA'))
+      return route.fulfill({
+        json: {
+          data: {
+            MediaListCollection: {
+              user: { id: 7, name: 'tester' },
+              hasNextChunk: false,
+              lists: [
+                {
+                  status: 'CURRENT',
+                  entries: [{ mediaId: 1, media: { title: { romaji: 'Book 1' }, episodes: 12 } }],
+                },
+              ],
+            },
+          },
+        },
+      })
     if (variables.name === 'private')
       return route.fulfill({ status: 404, json: { errors: [{ status: 404 }] } })
     if (variables.name === 'limited')
@@ -504,4 +533,74 @@ test('Phase 2 opens an existing Phase 1 browser save and adds metadata on refres
   await expect(posters(page)).toHaveAttribute('aria-label', 'Anime 1')
   await expect(page.locator('.removed')).toHaveCount(1)
   await expect(page.getByLabel('Sort anime')).toHaveValue('popularity')
+})
+test('Phase 3 independent manga, character and anime rankings, cast deduplication and statistics', async ({
+  page,
+}) => {
+  await start(page)
+  await chooseTier(page)
+  async function create(kind: string) {
+    await button(page, 'Tier library').click()
+    await button(page, 'New tier list').click()
+    await page.getByLabel('List name').fill('My ' + kind)
+    await button(page, kind).click()
+    await page.getByLabel('Tier template').selectOption({ label: 'My tier list' })
+    await button(page, 'Create list').click()
+  }
+  await create('Manga')
+  await expect(page.locator('.card-body').first()).toContainText('Book 1')
+  await expect(page.locator('.card-body').first()).toContainText('12 ch')
+  await chooseTier(page, 'B')
+  await create('Characters')
+  await button(page, 'Add characters').click()
+  await button(page, 'Load cast').click()
+  await button(page, 'Add selected (2)').click()
+  await button(page, 'Choose characters').click()
+  await page.getByLabel('Anime title').selectOption('2')
+  await button(page, 'Load cast').click()
+  await button(page, 'Add selected (2)').click()
+  await expect(page.locator('.tabs')).toContainText('Unranked 2')
+  await expect(page.locator('.card-body').first()).not.toContainText('Hidden biography')
+  await chooseTier(page, 'A')
+  await button(page, 'Ranking statistics').click()
+  await expect(page.getByRole('dialog')).toContainText('1 of 2 ranked')
+  await button(page, 'Close').click()
+  await expect(page.getByText('Saved locally')).toBeVisible()
+  await page.reload()
+  await expect(posters(page, 'A')).toHaveAttribute('aria-label', 'Person 1')
+  await button(page, 'Tier library').click()
+  await page.locator('.library').getByText('My Manga').click()
+  await expect(posters(page, 'B')).toHaveAttribute('aria-label', 'Book 1')
+  await button(page, 'Tier library').click()
+  await page.locator('.library').getByText('My tier list').click()
+  await expect(posters(page)).toHaveAttribute('aria-label', 'Anime 1')
+})
+
+test('Phase 3 opens an immutable snapshot and compares against a local list without changing it', async ({
+  page,
+}) => {
+  await start(page)
+  await chooseTier(page)
+  await button(page, 'Share tier list').click()
+  await button(page, 'Create portable link').click()
+  const url = await page.getByLabel('Share link').inputValue()
+  expect(url).toContain('#view=')
+  await button(page, 'Close').click()
+  await posters(page).click()
+  await page.locator('dialog .choices button').nth(1).click()
+  await expect(page.getByText('Saved locally')).toBeVisible()
+  await page.route('https://graphql.anilist.co/**', (r) =>
+    r.fulfill({
+      json: {
+        data: { Page: { media: [{ id: 1, title: { romaji: 'Anime 1' }, coverImage: { large: '' } }] } },
+      },
+    }),
+  )
+  await page.goto(url)
+  await expect(page.locator('.shared-poster')).toContainText('Anime 1')
+  await page.locator('.shared-title select').selectOption('0')
+  await expect(page.locator('.compare-row').last()).toContainText('S #1')
+  await expect(page.locator('.compare-row').last()).toContainText('A #1')
+  await page.getByText('My workspace').click()
+  await expect(posters(page, 'A')).toHaveCount(1)
 })

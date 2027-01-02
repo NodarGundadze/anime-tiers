@@ -95,15 +95,16 @@ export function Help({ compact = false }: { compact?: boolean }) {
             <div>
               <b>Manage tier lists</b>
               <p>
-                Click the list name to create, duplicate or restore a list. Export saves an image or a JSON
-                backup.
+                Click the list name to create anime, manga or character lists, reuse tier layouts or restore a
+                list. Export saves an image or a JSON backup.
               </p>
             </div>
             <LockKeyhole />
             <div>
               <b>Saved on this device</b>
               <p>
-                Rankings stay in this browser. Clearing site data removes them. Nothing is written to AniList.
+                Rankings save locally by default. Export backups before clearing site data. Cloud sync and
+                sharing are optional. Nothing is written to AniList.
               </p>
             </div>
           </div>

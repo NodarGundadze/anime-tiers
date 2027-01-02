@@ -99,7 +99,7 @@ export function RankingDrag({ children }: { children: (drag?: Preview) => ReactN
   const active = useRef<Preview | undefined>(undefined)
   const point = useRef<Point | null>(null)
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }))
-  const profile = useApp((s) => s.collection!)
+  const profile = useApp((s) => s.active!)
   const board = useApp((s) => s.board!)
   const source = preview?.source
   const target = preview?.target

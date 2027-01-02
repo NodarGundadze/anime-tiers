@@ -1,6 +1,6 @@
 # Anime Tiers
 
-A desktop workspace that imports public AniList anime lists. It runs in the browser and sends read-only queries to AniList. No AniList account credentials or app server are needed.
+A desktop workspace for ranking anime, manga and characters. Public profile imports, local ranking, backups and portable sharing work without an account or an app server. AniList access is read-only.
 
 ## Run locally
 
@@ -29,9 +29,25 @@ The play button appears when AniList lists a supported trailer. Clicking it load
 
 Drag the divider to resize either side and double-click to reset the split. Open **Settings** to swap or collapse panels, use compact cards, choose a theme and customize sizes, colors, title language and card details. Sizes default to automatic. Each tier can override the minimum row height. Use the expand icon to show only the tier list.
 
+## More ranking modes
+
+In **Tier library → New tier list**, choose Anime, Manga or Characters. Select an existing list as a tier template to reuse its labels, colors, heights and row order with empty tiers. The chart button shows ranking progress and the distribution across tiers.
+
+Character lists start empty. Use **Add characters** to choose anime from the imported collection, load public favorites or find individuals. Cast selection starts with main characters. Uncheck the option for supporting roles. Add another cast with the people button. The same AniList character ID only gets one ranking, even across several shows. Use **Lists** to filter by source. Biographies are collapsed to avoid spoilers.
+
+Manga lists use your public entries. Search with the book button to add other manga, even if the imported manga collection is empty. Chapters replace episode counts. Manga, characters and anime have separate catalogs.
+
+## Sharing and comparing
+
+**Share tier list** creates a read-only snapshot of the active list name, type, tier labels, colors, height overrides and ranked IDs in order. Shared views load artwork from AniList in groups of up to 50. Scores, profile ID, skipped items, source lists and other boards are excluded. The name and labels are visible to anyone with the link.
+
+- A portable link stores the snapshot in the URL fragment. It cannot be revoked. Large lists may exceed the size limit. A localhost link only works with a local server at that address. Generate links from a published Phase 3 site to share with friends.
+- With cloud access, create and revoke short snapshot links from the same dialog. Revocation stops future retrieval and cannot erase previous copies.
+- Open a shared list and select a local list of the same type in **Compare with**. The comparison matches IDs and shows both tier names and positions without modifying either list.
+
 ## Saved data
 
-Click the tier list name to switch, create, rename, duplicate or delete lists. A new list starts with the active AniList selection and empty tiers. A duplicate also copies the rankings, skipped titles and custom tiers. Display preferences apply across lists.
+Click the tier list name to switch, create, rename, duplicate or delete lists. New lists start with empty tiers. A duplicate also copies the rankings, skipped titles and custom tiers. Display preferences apply across lists.
 
 IndexedDB keeps each profile's lists, the last active profile and display settings in the current browser. Use the **same browser profile and exact address** each time. Switching from 127.0.0.1 to localhost, changing ports or moving to a deployed site gives you separate storage. Clearing site data deletes your local rankings.
 
@@ -39,14 +55,19 @@ Phase 1 saves open as **My tier list**. Refresh once for native titles, populari
 
 ## Export and restore
 
-- **Export → JSON backup** downloads the active list, including the profile ID, list selections, tier names, colors, height overrides, ranked titles and positions, and skipped IDs. Back up each list separately. To restore, open the same AniList profile, choose **Import JSON** in the tier list menu and select the file. It opens as a separate list. Display preferences and undo history stay local.
+- **Export → JSON backup** downloads the active list, including the profile ID, list selections, tier names, colors, height overrides, ranked titles and positions, and skipped IDs. Back up each list separately. To restore, open the same AniList profile, choose **Import JSON** in the tier list menu and select the file. It opens as a separate list. JSON backups omit display preferences and undo history.
 - **Export → PNG image** renders all tiers at the selected width, even those below the viewport. Choose whether to show the list name, username, poster titles and empty rows. Very large boards are divided into numbered parts. Click the download button for each part. Covers need network access. Missing covers are replaced by their titles.
+
+## Optional cloud functions
+
+See the [free-only deployment notes](docs/cloud.md). Cloud sign-in is disabled without a configured backend. Enabling sync stores all lists for the verified profile, their selections and settings, independently of public sharing. Signing out leaves a local copy on the device.
 
 ## Test
 
 ```powershell
 npm.cmd test
 npx.cmd playwright install chromium --only-shell
+npm.cmd run test:cloud
 npm.cmd run test:e2e
 ```
 

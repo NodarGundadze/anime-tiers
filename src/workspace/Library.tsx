@@ -1,6 +1,7 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Check, Copy, Pencil, Plus, Trash2, Upload } from 'lucide-react'
-import { newBoard } from '../ranking/model'
+import { importCollection } from '../anilist/client'
+import { mediaNames, type Kind, newBoard } from '../ranking/model'
 import { activate, changeBoard, notify, useApp } from '../store'
 import { restoreBackup, uniqueName } from '../storage/backup'
 import { Modal } from '../ui'
@@ -54,11 +55,52 @@ export function Library({ close }: { close: () => void }) {
   const board = useApp((s) => s.board!)
   const others = useApp((s) => s.others)
   const [mode, edit] = useState<'New tier list' | 'Rename' | 'Duplicate' | 'Delete'>()
+  const profile = useApp((s) => s.collection!)
+  const [kind, setKind] = useState<Kind>('anime')
+  const [template, setTemplate] = useState('')
+  const [busy, wait] = useState(false)
+  const [problem, fail] = useState('')
+  const mounted = useRef(true)
+  useEffect(
+    () => () => {
+      mounted.current = false
+    },
+    [],
+  )
   const [name, setName] = useState('')
   const all = [board, ...others]
   const taken = all.some(
     (b) => (mode !== 'Rename' || b !== board) && b.name.toLowerCase() === name.trim().toLowerCase(),
   )
+  async function create() {
+    wait(true)
+    fail('')
+    try {
+      let root = profile
+      if (kind === 'manga' && !profile.manga?.fetchedAt) {
+        const manga = await importCollection(profile.userId, undefined, undefined, true)
+        if (manga.userId !== profile.userId) throw Error('Unexpected profile. Try again.')
+        root = { ...profile, manga: { ...manga, anime: { ...profile.manga?.anime, ...manga.anime } } }
+      }
+      if (useApp.getState().board !== board || !mounted.current) return
+      const base = kind === 'manga' ? root.manga : root
+      const included =
+        kind === 'character'
+          ? []
+          : kind === (board.kind ?? 'anime')
+            ? board.included
+            : base!.lists.map((l) => l.key)
+      const next = newBoard(board.userId, included)
+      const original = all.find((b) => b.id === template)
+      if (original) next.tiers = original.tiers.map((t) => ({ ...t, ids: [] }))
+      activate({ ...next, name: name.trim(), kind }, false, root === profile ? undefined : root)
+      close()
+    } catch (e) {
+      fail(e instanceof Error ? e.message : 'Unable to open the list.')
+    } finally {
+      wait(false)
+    }
+  }
   if (mode === 'Delete')
     return (
       <Confirm
@@ -76,16 +118,14 @@ export function Library({ close }: { close: () => void }) {
         <form
           onSubmit={(e) => {
             e.preventDefault()
-            if (taken || !name.trim()) return
+            if (taken || !name.trim() || busy) return
+            if (mode === 'New tier list') {
+              void create()
+              return
+            }
             const fields = { name: name.trim() }
             if (mode === 'Rename') changeBoard((b) => ({ ...b, ...fields }))
-            else
-              activate({
-                ...(mode === 'Duplicate'
-                  ? { ...board, id: crypto.randomUUID() }
-                  : newBoard(board.userId, board.included)),
-                ...fields,
-              })
+            else activate({ ...board, id: crypto.randomUUID(), ...fields })
             close()
           }}
         >
@@ -99,17 +139,59 @@ export function Library({ close }: { close: () => void }) {
               onChange={(e) => setName(e.target.value)}
             />
           </label>
+          {mode === 'New tier list' && (
+            <fieldset disabled={busy} className="cloud-stack mt-5">
+              <div className="segments">
+                {(Object.keys(mediaNames) as Kind[]).map((k) => (
+                  <button
+                    key={k}
+                    type="button"
+                    aria-pressed={kind === k}
+                    onClick={() => {
+                      setKind(k)
+                      fail('')
+                    }}
+                  >
+                    {mediaNames[k]}
+                  </button>
+                ))}
+              </div>
+              <label className="flex items-center justify-between">
+                Tier template
+                <select className="max-w-52" value={template} onChange={(e) => setTemplate(e.target.value)}>
+                  <option value="">Default tiers</option>
+                  {all.map((b) => (
+                    <option value={b.id} key={b.id}>
+                      {b.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <p>
+                {kind === 'character'
+                  ? 'Add cast members, favorites or individual characters after creating the list.'
+                  : kind === 'manga'
+                    ? 'Use your public AniList manga collection or add titles by searching.'
+                    : 'Start with empty tiers and your anime collection.'}
+              </p>
+              {problem && (
+                <p className="error" role="alert">
+                  {problem}
+                </p>
+              )}
+            </fieldset>
+          )}
           {taken && (
             <p role="alert" className="error">
               A list already has this name.
             </p>
           )}
           <div className="actions">
-            <button type="button" className="secondary" onClick={() => edit(undefined)}>
+            <button type="button" className="secondary" disabled={busy} onClick={() => edit(undefined)}>
               Back
             </button>
-            <button type="submit" className="primary" disabled={taken || !name.trim()}>
-              {mode === 'New tier list' ? 'Create list' : mode}
+            <button type="submit" className="primary" disabled={taken || !name.trim() || busy}>
+              {busy ? 'Loading…' : mode === 'New tier list' ? 'Create list' : mode}
             </button>
           </div>
         </form>
@@ -135,7 +217,8 @@ export function Library({ close }: { close: () => void }) {
             <span className="truncate">
               <b>{b.name}</b>
               <small>
-                {b.tiers.reduce((n, t) => n + t.ids.length, 0)} ranked · {b.tiers.length} tiers
+                {mediaNames[b.kind ?? 'anime']} · {b.tiers.reduce((n, t) => n + t.ids.length, 0)} ranked ·{' '}
+                {b.tiers.length} tiers
               </small>
             </span>
             {b === board && <Check className="ml-auto" />}

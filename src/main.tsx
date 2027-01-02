@@ -1,14 +1,24 @@
 import { createRoot } from 'react-dom/client'
-import { useEffect } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { X } from 'lucide-react'
 import { Welcome } from './anilist/Import'
-import { Workspace } from './workspace/Workspace'
 import { boot, notify, useApp } from './store'
+import { CloudDialog } from './cloud/Cloud'
+import { SharedView } from './cloud/Sharing'
+import { startCloud } from './cloud/client'
 import { Brand } from './ui'
 import './styles.css'
 import './workspace/workspace.css'
 
+const Workspace = lazy(async () => ({ default: (await import('./workspace/Workspace')).Workspace }))
+
 function App() {
+  const [hash, setHash] = useState(location.hash)
+  useEffect(() => {
+    const update = () => setHash(location.hash)
+    addEventListener('hashchange', update)
+    return () => removeEventListener('hashchange', update)
+  }, [])
   const ready = useApp((s) => s.ready)
   const profile = useApp((s) => s.collection?.userId)
   const light = useApp((s) => s.prefs.light)
@@ -28,11 +38,22 @@ function App() {
           <div className="center">
             <Brand />
           </div>
+        ) : /^#(share|view)=/.test(hash) ? (
+          <SharedView key={hash} hash={hash} />
         ) : profile ? (
-          <Workspace key={profile} />
+          <Suspense
+            fallback={
+              <div className="center">
+                <Brand />
+              </div>
+            }
+          >
+            <Workspace key={profile} />
+          </Suspense>
         ) : (
           <Welcome />
         )}
+        <CloudDialog />
         {notice && (
           <div className="toast" role="status">
             {notice}
@@ -53,4 +74,4 @@ function App() {
   )
 }
 createRoot(document.getElementById('root')!).render(<App />)
-void boot()
+void boot().then(startCloud)

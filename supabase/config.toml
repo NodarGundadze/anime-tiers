@@ -1,0 +1,5 @@
+project_id = "anime-tiers"
+
+[functions.tiers]
+# AniList sign-in issues a separate opaque session verified on every private request.
+verify_jwt = false

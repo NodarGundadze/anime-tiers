@@ -20,6 +20,8 @@ import {
   SkipForward,
   Star,
   Tv,
+  UsersRound,
+  BookOpen,
   Undo2,
 } from 'lucide-react'
 import { useHandle } from '../ranking/drag'
@@ -47,9 +49,18 @@ export function Metadata({ anime }: { anime: Anime }) {
       )}
       {episodes && anime.episodes != null && (
         <span>
-          <Tv />
-          {anime.episodes} ep
+          {anime.kind === 'manga' ? <BookOpen /> : <Tv />}
+          {anime.episodes} {anime.kind === 'manga' ? 'ch' : 'ep'}
         </span>
+      )}
+      {anime.kind === 'character' && (
+        <>
+          {anime.role && <span>{anime.role}</span>}
+          <span>
+            <Star />
+            {anime.popularity ?? 0} favorites
+          </span>
+        </>
       )}
       {anime.unavailable && <span>Unavailable</span>}
     </div>
@@ -74,7 +85,17 @@ export function AnimeInfo({ anime, close }: { anime: Anime; close: () => void })
   const tiers = useApp((s) => s.board!.tiers)
   const row = tiers.find((t) => t.ids.includes(anime.id))
   return (
-    <Modal title="Anime details" close={close} className="info-dialog">
+    <Modal
+      title={
+        anime.kind === 'character'
+          ? 'Character details'
+          : anime.kind === 'manga'
+            ? 'Manga details'
+            : 'Anime details'
+      }
+      close={close}
+      className="info-dialog"
+    >
       <div className="detail-grid">
         <div className="detail-art">
           <Cover anime={anime} />
@@ -87,7 +108,7 @@ export function AnimeInfo({ anime, close }: { anime: Anime; close: () => void })
             <a
               target="_blank"
               rel="noreferrer"
-              href={'https://anilist.co/anime/' + anime.id}
+              href={'https://anilist.co/' + (anime.kind ?? 'anime') + '/' + anime.id}
               className="link"
             >
               View on AniList <ExternalLink />
@@ -100,7 +121,17 @@ export function AnimeInfo({ anime, close }: { anime: Anime; close: () => void })
           This title is no longer on the imported lists. Its saved position is preserved.
         </p>
       )}
-      <p className="synopsis">{anime.description || 'No synopsis available.'}</p>
+      {anime.kind === 'character' ? (
+        <>
+          <p className="mt-4">{anime.appearances?.join(' · ')}</p>
+          <details className="my-4">
+            <summary className="link">Show biography · possible spoilers</summary>
+            <p className="synopsis">{anime.description || 'Biography unavailable.'}</p>
+          </details>
+        </>
+      ) : (
+        <p className="synopsis">{anime.description || 'No synopsis available.'}</p>
+      )}
       <div className="small-title mb-3">{row ? 'Move to tier' : 'Rank in tier'}</div>
       <div className="choices flex flex-wrap gap-2">
         {tiers.map((t) => (
@@ -163,7 +194,11 @@ const AnimeCard = memo(function AnimeCard({
           <GripVertical className="card-grip" />
           <Titles anime={anime} />
           <Metadata anime={anime} />
-          {synopsis && !compact && <p>{anime.description || 'No synopsis available.'}</p>}
+          {anime.kind === 'character' ? (
+            <p>{anime.appearances?.join(' · ')}</p>
+          ) : (
+            synopsis && !compact && <p>{anime.description || 'No synopsis available.'}</p>
+          )}
         </div>
       </div>
       <Trailer anime={anime} small />
@@ -172,7 +207,7 @@ const AnimeCard = memo(function AnimeCard({
           Details <ChevronRight />
         </button>
         <a
-          href={'https://anilist.co/anime/' + anime.id}
+          href={'https://anilist.co/' + (anime.kind ?? 'anime') + '/' + anime.id}
           aria-label="View on AniList"
           title="View on AniList"
           rel="noreferrer"
@@ -231,13 +266,18 @@ function FocusCard({ anime, open }: { anime: Anime; open: OpenInfo }) {
           Skip
         </button>
       </div>
-      <p>{anime.description || 'No synopsis available.'}</p>
+      <p>
+        {anime.kind === 'character'
+          ? anime.appearances?.join(' · ')
+          : anime.description || 'No synopsis available.'}
+      </p>
     </article>
   )
 }
 
 export function CollectionPanel({
   queue,
+  cast,
   lists,
   open,
   refresh,
@@ -245,16 +285,27 @@ export function CollectionPanel({
   returning,
 }: {
   queue: ReturnType<typeof queueFor>
+  cast: () => void
   lists: () => void
   open: OpenInfo
   refresh: () => void
   busy: boolean
   returning: boolean
 }) {
-  const profile = useApp((s) => s.collection!)
+  const profile = useApp((s) => s.active!)
+  const manga = profile.kind === 'manga'
+  const character = profile.kind === 'character'
+  const noun = character ? 'characters' : profile.kind === 'manga' ? 'manga' : 'anime'
   const included = useApp((s) => s.board!.included)
   const [later, setLater] = useState(false)
-  const prefs = useApp((s) => s.prefs)
+  const settings = useApp((s) => s.prefs)
+  const prefs = useMemo(
+    () =>
+      character && ['date', 'rating'].includes(settings.sort)
+        ? { ...settings, sort: 'original' as const, reverse: false }
+        : settings,
+    [settings, character],
+  )
   const [search, find] = useState('')
   const [focus, setFocus] = useState(false)
   const [random, randomize] = useState<Map<number, number>>()
@@ -273,6 +324,7 @@ export function CollectionPanel({
     randomize(undefined)
   }, [prefs.sort, prefs.reverse])
   const old =
+    !character &&
     profile.count > 0 &&
     profile.anime[profile.lists.find((l) => l.ids.length)?.ids[0] ?? -1]?.native === undefined
   const viewport = useRef<HTMLDivElement>(null)
@@ -296,18 +348,30 @@ export function CollectionPanel({
     >
       <div className="collection-head">
         <div className="flex items-center gap-2">
-          <h2>Collection</h2>
+          <h2>{character ? 'Characters' : profile.kind === 'manga' ? 'Manga' : 'Collection'}</h2>
           <span className="pill">{profile.count.toLocaleString()}</span>
-          <button
-            className="icon ml-auto"
-            aria-label="Refresh collection"
-            disabled={busy}
-            onClick={refresh}
-            title={'Refresh collection · Last updated ' + new Date(profile.fetchedAt).toLocaleString()}
-          >
-            <RefreshCw className={busy ? 'animate-spin' : ''} />
-          </button>
-          <button className="secondary" onClick={lists}>
+          {(character || manga) && (
+            <button
+              className="icon ml-auto"
+              onClick={cast}
+              aria-label={manga ? 'Choose manga' : 'Choose characters'}
+              title={manga ? 'Add manga' : 'Add characters'}
+            >
+              {manga ? <BookOpen /> : <UsersRound />}
+            </button>
+          )}
+          {(!character || Object.values(profile.anime).some((a) => a.unavailable)) && (
+            <button
+              className="icon ml-auto"
+              aria-label="Refresh collection"
+              disabled={busy}
+              onClick={refresh}
+              title={'Refresh collection · Last updated ' + new Date(profile.fetchedAt).toLocaleString()}
+            >
+              <RefreshCw className={busy ? 'animate-spin' : ''} />
+            </button>
+          )}
+          <button className="secondary" disabled={!profile.lists.length} onClick={lists}>
             <ListFilter />
             Lists <span>{profile.lists.filter((l) => included.includes(l.key)).length}</span>
           </button>
@@ -317,15 +381,15 @@ export function CollectionPanel({
             <Search />
             <input
               type="search"
-              placeholder="Search anime"
-              aria-label="Search anime"
+              placeholder={'Search ' + noun}
+              aria-label={'Search ' + noun}
               value={search}
               onChange={(e) => find(e.target.value)}
             />
           </label>
           <select
-            aria-label="Sort anime"
-            title="Sort anime"
+            aria-label={'Sort ' + noun}
+            title={'Sort ' + noun}
             value={shuffled ? 'shuffle' : prefs.sort}
             onChange={(e) => resetSort(e.target.value as Sort)}
           >
@@ -334,11 +398,13 @@ export function CollectionPanel({
                 Shuffled
               </option>
             )}
-            {Object.entries(sortLabels).map(([key, name]) => (
-              <option key={key} value={key}>
-                {name}
-              </option>
-            ))}
+            {Object.entries(sortLabels)
+              .filter(([k]) => !character || !['date', 'rating'].includes(k))
+              .map(([key, name]) => (
+                <option key={key} value={key}>
+                  {name}
+                </option>
+              ))}
           </select>
           {prefs.sort !== 'original' && !shuffled && (
             <button
@@ -368,8 +434,8 @@ export function CollectionPanel({
             {!later && (
               <button
                 className="icon"
-                title="Shuffle remaining anime"
-                aria-label="Shuffle remaining anime"
+                title={'Shuffle remaining ' + noun}
+                aria-label={'Shuffle remaining ' + noun}
                 disabled={source.length < 2}
                 onClick={() => randomize(shuffle(source))}
               >
@@ -396,7 +462,7 @@ export function CollectionPanel({
           Refresh for popularity, native titles and trailers
         </button>
       )}
-      {profile.capped && <p className="px-5 py-2">AniList returned the latest 11,000 anime.</p>}
+      {profile.capped && <p className="px-5 py-2">AniList returned the latest 11,000 items.</p>}
       <div ref={viewport} data-scroll className="cards-scroll">
         {ids.length && focus ? (
           <FocusCard key={ids[0]} anime={profile.anime[ids[0]]} open={open} />
@@ -433,7 +499,7 @@ export function CollectionPanel({
         ) : search.trim() ? (
           <div className="empty">
             <Search />
-            <b>No matching anime</b>
+            <b>No matching {noun}</b>
             <button className="link" onClick={() => find('')}>
               Clear search
             </button>
@@ -441,13 +507,27 @@ export function CollectionPanel({
         ) : (
           <div className="empty">
             <CheckCheck />
-            <b>{later ? 'Nothing skipped' : 'No unranked anime'}</b>
+            <b>
+              {later
+                ? 'Nothing skipped'
+                : character && !profile.count
+                  ? 'Build your cast'
+                  : manga && !profile.count
+                    ? 'Build your reading list'
+                    : 'No unranked ' + noun}
+            </b>
             <p>
-              {later ? 'Skipped anime will appear here.' : 'Review skipped titles or include more lists.'}
+              {later
+                ? 'Skipped items will appear here.'
+                : character
+                  ? 'Choose an anime, load favorites or search by name.'
+                  : manga
+                    ? 'Search for a title or refresh your AniList manga.'
+                    : 'Review skipped titles or include more lists.'}
             </p>
             {!later && (
-              <button className="link" onClick={lists}>
-                Choose lists
+              <button className="link" onClick={character || manga ? cast : lists}>
+                {character ? 'Add characters' : manga ? 'Add manga' : 'Choose lists'}
               </button>
             )}
           </div>

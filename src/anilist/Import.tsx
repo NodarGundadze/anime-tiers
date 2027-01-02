@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { ArrowRight, Check, ChevronLeft, LoaderCircle, LockKeyhole, UserRound } from 'lucide-react'
+import { CloudButton } from '../cloud/Cloud'
 import { selectedIds, type Collection } from '../ranking/model'
 import { db } from '../storage/db'
 import { openBoard } from '../store'
@@ -27,14 +28,24 @@ export function ListPicker({
         <Avatar profile={profile} />
         <div>
           <b>{profile.name}</b>
-          <p>{profile.count.toLocaleString()} anime in collection</p>
+          <p>
+            {profile.count.toLocaleString()}{' '}
+            {profile.kind === 'manga' ? 'manga' : profile.kind === 'character' ? 'characters' : 'anime'} in
+            collection
+          </p>
         </div>
       </div>
       {profile.capped && (
         <p className="notice-text">AniList limits this import to the latest 11,000 titles.</p>
       )}
       <div className="flex items-center justify-between py-3">
-        <span className="small-title">Anime lists</span>
+        <span className="small-title">
+          {profile.kind === 'manga'
+            ? 'Manga lists'
+            : profile.kind === 'character'
+              ? 'Sources'
+              : 'Anime lists'}
+        </span>
         <div className="flex gap-4">
           <button className="link" onClick={() => setKeys(profile.lists.map((l) => l.key))}>
             Select all
@@ -66,7 +77,9 @@ export function ListPicker({
         ))}
       </div>
       <p className="my-4">
-        {count.toLocaleString()} unique anime selected{!first && ' · Existing ranks stay in place'}
+        {count.toLocaleString()} unique{' '}
+        {profile.kind === 'character' ? 'characters' : profile.kind === 'manga' ? 'manga' : 'anime'} selected
+        {!first && ' · Existing ranks stay in place'}
       </p>
       <div className="actions">
         <button className="secondary" onClick={close}>
@@ -109,7 +122,11 @@ function ImportForm({ done }: { done?: () => void }) {
           : await importCollection(username, controller.signal, (n) => setBusy(`Imported ${n} anime…`))
       if (!profile.count) throw new Error('No public anime found on this profile. Try another username.')
       const saved = await db.boards.get(profile.userId).catch(() => undefined)
-      const initial = saved?.included || ['CURRENT', 'COMPLETED', 'REPEATING']
+      const initial = (saved?.kind && saved.kind !== 'anime' ? undefined : saved?.included) || [
+        'CURRENT',
+        'COMPLETED',
+        'REPEATING',
+      ]
       setCandidate({
         profile,
         initial: selectedIds(profile.lists, initial).size ? initial : profile.lists.map((l) => l.key),
@@ -210,6 +227,7 @@ export function Welcome() {
             Turn your AniList collection into a personalized tier list with drag and drop.
           </p>
           <ImportForm />
+          <CloudButton welcome />
         </section>
       </div>
       <footer>

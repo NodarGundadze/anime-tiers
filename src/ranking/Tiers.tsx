@@ -92,7 +92,7 @@ const Poster = memo(function Poster({
   marker: string
   open: Open
 }) {
-  const anime = useApp((s) => s.collection!.anime[id])
+  const anime = useApp((s) => s.active!.anime[id])
   const { numbers, titles, language } = useApp((s) => s.prefs)
   const title = titleOf(anime, language)
   const { handle, isDragging } = useHandle({ type: 'anime', id })
@@ -182,6 +182,9 @@ const Row = memo(function Row({
 }) {
   const { handle, isDragging } = useHandle({ type: 'tier', key: row.key })
   const slot = marker?.target?.slot
+  const noun = useApp((s) =>
+    s.board!.kind === 'character' ? 'characters' : s.board!.kind === 'manga' ? 'manga' : 'anime',
+  )
   const movingRow = marker?.source.type === 'tier'
   const effect = movingRow ? (slot ? ' row-after' : ' row-before') : marker ? ' row-active' : ''
   return (
@@ -225,7 +228,7 @@ const Row = memo(function Row({
         {!row.ids.length && (first || marker) && !movingRow && (
           <div className="drop-hint">
             <MousePointer2 />
-            {marker ? 'Drop here' : 'Drag anime here to start ranking'}
+            {marker ? 'Drop here' : 'Drag ' + noun + ' here to start ranking'}
           </div>
         )}
       </div>
